@@ -13,19 +13,25 @@ const TEST_TIMEOUT: Duration = Duration::from_secs(60);
 struct Server {
     url: String,
     requests: JoinHandle<Vec<String>>,
+    shutdown: Option<tokio::sync::oneshot::Sender<()>>,
+    expected: usize,
 }
 
 impl Server {
-    async fn start(
+    async fn start<B: AsRef<str> + Send>(
         count: usize,
-        respond: impl Fn(&str) -> (u16, &'static str) + Send + 'static,
+        respond: impl Fn(&str) -> (u16, B) + Send + 'static,
     ) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
+        let (shutdown, mut stopped) = tokio::sync::oneshot::channel();
         let requests = tokio::spawn(async move {
             let mut requests = Vec::new();
-            for _ in 0..count {
-                let (mut socket, _) = listener.accept().await.unwrap();
+            loop {
+                let (mut socket, _) = tokio::select! {
+                    accepted = listener.accept() => accepted.unwrap(),
+                    _ = &mut stopped => break,
+                };
                 let mut bytes = Vec::new();
                 let header_end = loop {
                     assert_ne!(socket.read_buf(&mut bytes).await.unwrap(), 0);
@@ -47,13 +53,19 @@ impl Server {
                 }
                 let request = String::from_utf8(bytes).unwrap();
                 let (status, body) = respond(&request);
+                let body = body.as_ref();
                 let response = format!("HTTP/1.1 {status} Test\r\nContent-Length: {}\r\nConnection: close\r\nContent-Type: application/json\r\n\r\n{body}", body.len());
                 socket.write_all(response.as_bytes()).await.unwrap();
                 requests.push(request);
             }
             requests
         });
-        Self { url, requests }
+        Self {
+            url,
+            requests,
+            shutdown: Some(shutdown),
+            expected: count,
+        }
     }
 
     fn client(&self) -> V9ApiClient {
@@ -68,10 +80,13 @@ impl Server {
     }
 
     async fn finish(&mut self) -> Vec<String> {
-        tokio::time::timeout(TEST_TIMEOUT, &mut self.requests)
+        self.shutdown.take().unwrap().send(()).unwrap();
+        let requests = tokio::time::timeout(TEST_TIMEOUT, &mut self.requests)
             .await
             .unwrap()
-            .unwrap()
+            .unwrap();
+        assert_eq!(requests.len(), self.expected);
+        requests
     }
 }
 
@@ -228,3 +243,5 @@ async fn tasks_with_missing_projects_do_not_panic() {
         .is_empty());
     server.finish().await;
 }
+
+mod timers;

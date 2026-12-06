@@ -1,6 +1,7 @@
 use crate::api::client::ApiClient;
-use crate::commands::stop::{StopCommand, StopCommandOrigin};
-use crate::models::{ResultWithDefaultError, TimeEntry};
+use crate::api::models::NetworkTimeEntry;
+use crate::commands::stop::stop_current_timer;
+use crate::models::ResultWithDefaultError;
 use crate::picker::{ItemPicker, PickableItem};
 use colored::Colorize;
 use jiff::Timestamp;
@@ -12,24 +13,23 @@ impl ContinueCommand {
         api_client: impl ApiClient,
         picker: Option<Box<dyn ItemPicker>>,
     ) -> ResultWithDefaultError<()> {
-        let entities = api_client.get_entities().await?;
-        if entities.time_entries.is_empty() {
+        let context = api_client.get_timer_context().await?;
+        let history = api_client.get_time_entry_history().await?;
+        if history.is_empty() {
             println!("{}", "No time entries in last 90 days".red());
             return Ok(());
         }
 
         let time_entry_to_continue = match picker {
-            None => get_first_stopped_time_entry(entities.time_entries),
+            None => get_first_stopped_time_entry(history),
             Some(picker) => {
-                let items = entities
-                    .time_entries
+                let items = history
                     .iter()
-                    .map(|entry| PickableItem::from_time_entry(entry.clone()))
+                    .map(|entry| PickableItem::from_time_entry(context.hydrate_time_entry(entry)))
                     .collect();
                 let picked_key = picker.pick(items)?;
                 Some(
-                    entities
-                        .time_entries
+                    history
                         .iter()
                         .find(|entry| entry.id == picked_key.id)
                         .cloned()
@@ -46,15 +46,22 @@ impl ContinueCommand {
             None => println!("{}", "No time entry to continue".red()),
             Some(time_entry) => {
                 // Resolve a candidate (and allow cancellation) before stopping anything.
-                StopCommand::execute(&api_client, StopCommandOrigin::ContinueCommand).await?;
-                let mut continued_entry = time_entry.as_running_time_entry(Timestamp::now());
+                stop_current_timer(&api_client, &context).await?;
+                let start = Timestamp::now();
+                let mut continued_entry = NetworkTimeEntry {
+                    start,
+                    stop: None,
+                    duration: -start.as_second(),
+                    created_with: Some(crate::constants::CLIENT_NAME.to_string()),
+                    ..time_entry
+                };
                 continued_entry.id = api_client
-                    .create_time_entry(continued_entry.clone())
+                    .create_network_time_entry(continued_entry.clone())
                     .await?;
                 println!(
                     "{}\n{}",
                     "Time entry continued successfully".green(),
-                    continued_entry
+                    context.hydrate_time_entry(&continued_entry)
                 );
             }
         }
@@ -62,8 +69,8 @@ impl ContinueCommand {
     }
 }
 
-fn get_first_stopped_time_entry(time_entries: Vec<TimeEntry>) -> Option<TimeEntry> {
-    time_entries.into_iter().find(|entry| !entry.is_running())
+fn get_first_stopped_time_entry(time_entries: Vec<NetworkTimeEntry>) -> Option<NetworkTimeEntry> {
+    time_entries.into_iter().find(|entry| entry.duration >= 0)
 }
 
 #[cfg(test)]
@@ -71,19 +78,22 @@ mod tests {
     use super::*;
     use crate::{
         api::client::MockApiClient,
+        models::TimeEntry,
         test_support::{self, CancelPicker},
     };
 
     #[test]
     fn finds_a_stopped_entry_regardless_of_running_entry_position() {
-        let running = TimeEntry {
+        let running: NetworkTimeEntry = TimeEntry {
             id: 1,
             ..TimeEntry::default()
-        };
-        let stopped = TimeEntry {
+        }
+        .into();
+        let stopped: NetworkTimeEntry = TimeEntry {
             id: 2,
             ..TimeEntry::default().as_stopped_time_entry(Timestamp::now())
-        };
+        }
+        .into();
         for entries in [
             vec![running.clone(), stopped.clone()],
             vec![stopped.clone(), running.clone()],
@@ -98,11 +108,14 @@ mod tests {
     async fn cancellation_or_no_candidate_does_not_stop_a_timer() {
         for interactive in [false, true] {
             let mut client = MockApiClient::new();
-            client.expect_get_entities().times(1).returning(|| {
-                let mut entities = test_support::entities();
-                entities.time_entries.push(TimeEntry::default());
-                Ok(entities)
-            });
+            client
+                .expect_get_timer_context()
+                .times(1)
+                .returning(|| Ok(test_support::timer_context()));
+            client
+                .expect_get_time_entry_history()
+                .times(1)
+                .returning(|| Ok(vec![TimeEntry::default().into()]));
             let picker = interactive.then(|| Box::new(CancelPicker) as Box<dyn ItemPicker>);
             let result = ContinueCommand::execute(client, picker).await;
             assert_eq!(result.is_err(), interactive);
@@ -112,35 +125,59 @@ mod tests {
     #[tokio::test]
     async fn continues_after_stopping_without_a_fragile_refetch() {
         let mut client = MockApiClient::new();
-        client.expect_get_entities().times(2).returning(|| {
-            let mut entities = test_support::entities();
-            entities.time_entries = vec![
-                TimeEntry {
-                    id: 1,
-                    ..TimeEntry::default()
-                },
-                TimeEntry {
-                    id: 2,
-                    description: "resume me".into(),
-                    duration: 60,
-                    stop: Some(Timestamp::now()),
-                    ..TimeEntry::default()
-                },
-            ];
-            Ok(entities)
-        });
+        client
+            .expect_get_timer_context()
+            .times(1)
+            .returning(|| Ok(test_support::timer_context()));
+        client
+            .expect_get_time_entry_history()
+            .times(1)
+            .returning(|| {
+                Ok(vec![
+                    TimeEntry {
+                        id: 1,
+                        ..TimeEntry::default()
+                    }
+                    .into(),
+                    TimeEntry {
+                        id: 2,
+                        description: "resume me".into(),
+                        duration: 60,
+                        stop: Some(Timestamp::now()),
+                        ..TimeEntry::default()
+                    }
+                    .into(),
+                ])
+            });
+        client
+            .expect_get_current_time_entry()
+            .times(1)
+            .returning(|| {
+                Ok(Some(
+                    TimeEntry {
+                        id: 3,
+                        workspace_id: 1,
+                        ..TimeEntry::default()
+                    }
+                    .into(),
+                ))
+            });
         let mut sequence = mockall::Sequence::new();
         client
-            .expect_update_time_entry()
+            .expect_stop_time_entry()
             .times(1)
             .in_sequence(&mut sequence)
-            .withf(|entry| entry.id == 1 && !entry.is_running())
-            .returning(|_| Ok(1));
+            .withf(|workspace_id, id| *workspace_id == 1 && *id == 3)
+            .returning(|_, _| {
+                Ok(TimeEntry::default()
+                    .as_stopped_time_entry(Timestamp::now())
+                    .into())
+            });
         client
-            .expect_create_time_entry()
+            .expect_create_network_time_entry()
             .times(1)
             .in_sequence(&mut sequence)
-            .withf(|entry| entry.description == "resume me" && entry.is_running())
+            .withf(|entry| entry.description == "resume me" && entry.duration < 0)
             .returning(|_| Ok(3));
         ContinueCommand::execute(client, None).await.unwrap();
     }

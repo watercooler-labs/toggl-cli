@@ -3,16 +3,6 @@ use crate::{
     picker::{ItemPicker, PickableItem, PickableItemKey},
 };
 
-pub fn user() -> User {
-    User {
-        api_token: "test-token".into(),
-        email: "test@example.com".into(),
-        fullname: None,
-        timezone: "UTC".into(),
-        default_workspace_id: 1,
-    }
-}
-
 pub fn entities() -> Entities {
     let projects = [(1, "alpha"), (2, "beta")]
         .into_iter()
@@ -62,5 +52,16 @@ pub struct CancelPicker;
 impl ItemPicker for CancelPicker {
     fn pick(&self, _items: Vec<PickableItem>) -> ResultWithDefaultError<PickableItemKey> {
         Err(Box::new(crate::error::PickerError::Cancelled))
+    }
+}
+
+pub fn timer_context() -> crate::api::models::TimerContext {
+    let entities = entities();
+    crate::api::models::TimerContext {
+        default_workspace_id: 1,
+        projects: entities.projects,
+        tasks: entities.tasks,
+        clients: entities.clients,
+        workspaces: entities.workspaces,
     }
 }

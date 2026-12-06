@@ -9,8 +9,6 @@ pub struct StopCommand;
 
 pub enum StopCommandOrigin {
     CommandLine,
-    StartCommand,
-    ContinueCommand,
 }
 
 impl StopCommand {
@@ -25,8 +23,6 @@ impl StopCommand {
                     StopCommandOrigin::CommandLine => {
                         println!("{}", "No time entry is running at the moment".yellow())
                     }
-                    StopCommandOrigin::StartCommand => (),
-                    StopCommandOrigin::ContinueCommand => (),
                 };
 
                 Ok(None)
@@ -40,8 +36,6 @@ impl StopCommand {
 
                 let message = match origin {
                     StopCommandOrigin::CommandLine => "Time entry stopped successfully".green(),
-                    StopCommandOrigin::StartCommand => "Running time entry stopped".yellow(),
-                    StopCommandOrigin::ContinueCommand => "Running time entry stopped".yellow(),
                 };
 
                 println!("{}\n{}", message, stopped_time_entry.clone());
@@ -50,4 +44,20 @@ impl StopCommand {
             }
         }
     }
+}
+
+/// Recheck after selection, then stop without rewriting project/task identifiers or other fields.
+pub async fn stop_current_timer(
+    api_client: &impl ApiClient,
+    context: &crate::api::models::TimerContext,
+) -> ResultWithDefaultError<Option<TimeEntry>> {
+    let Some(running) = api_client.get_current_time_entry().await? else {
+        return Ok(None);
+    };
+    let stopped = api_client
+        .stop_time_entry(running.workspace_id, running.id)
+        .await?;
+    let stopped = context.hydrate_time_entry(&stopped);
+    println!("{}\n{}", "Running time entry stopped".yellow(), stopped);
+    Ok(Some(stopped))
 }

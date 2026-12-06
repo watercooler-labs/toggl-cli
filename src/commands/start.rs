@@ -9,7 +9,7 @@ use crate::picker::PickableItemKind;
 use crate::utilities;
 use api::client::ApiClient;
 use colored::Colorize;
-use commands::stop::{StopCommand, StopCommandOrigin};
+use commands::stop::stop_current_timer;
 use models::{ResultWithDefaultError, TimeEntry};
 
 pub struct StartCommand;
@@ -126,7 +126,7 @@ impl StartCommand {
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn execute_with_config(
+    pub(crate) async fn execute_with_config(
         api_client: impl ApiClient,
         picker: Box<dyn ItemPicker>,
         description: Option<String>,
@@ -137,8 +137,9 @@ impl StartCommand {
         task: Option<String>,
         load_config: impl FnOnce(Entities) -> ResultWithDefaultError<TimeEntry>,
     ) -> ResultWithDefaultError<()> {
-        let workspace_id = (api_client.get_user().await?).default_workspace_id;
-        let entities = api_client.get_entities().await?;
+        let context = api_client.get_timer_context().await?;
+        let workspace_id = context.default_workspace_id;
+        let entities = context.clone().into_entities();
         let default_time_entry = load_config(entities.clone())?;
 
         let workspace_id = if default_time_entry.workspace_id != -1 {
@@ -249,7 +250,7 @@ impl StartCommand {
 
         // Validate configuration, flags and interactive selection before making
         // any writes. A typo or cancelled picker must leave the old timer alone.
-        StopCommand::execute(&api_client, StopCommandOrigin::StartCommand).await?;
+        stop_current_timer(&api_client, &context).await?;
         let time_entry_to_create =
             time_entry_to_create.as_running_time_entry(jiff::Timestamp::now());
         api_client

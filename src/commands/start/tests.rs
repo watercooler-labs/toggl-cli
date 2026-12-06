@@ -5,16 +5,12 @@ use crate::{
     test_support::{self, CancelPicker},
 };
 
-fn client(reads: usize) -> MockApiClient {
+fn client() -> MockApiClient {
     let mut client = MockApiClient::new();
     client
-        .expect_get_user()
+        .expect_get_timer_context()
         .times(1)
-        .returning(|| Ok(test_support::user()));
-    client
-        .expect_get_entities()
-        .times(reads)
-        .returning(|| Ok(test_support::entities()));
+        .returning(|| Ok(test_support::timer_context()));
     client
 }
 
@@ -26,7 +22,7 @@ async fn invalid_project_or_task_never_stops_the_running_timer() {
         (None, Some("Development")),
     ] {
         let result = StartCommand::execute_with_config(
-            client(1),
+            client(),
             Box::new(CancelPicker),
             None,
             project.map(String::from),
@@ -45,7 +41,7 @@ async fn invalid_project_or_task_never_stops_the_running_timer() {
 #[tokio::test]
 async fn bad_configuration_and_cancelled_selection_never_write() {
     let result = StartCommand::execute_with_config(
-        client(1),
+        client(),
         Box::new(CancelPicker),
         None,
         None,
@@ -58,7 +54,7 @@ async fn bad_configuration_and_cancelled_selection_never_write() {
     .await;
     assert!(result.is_err());
     let result = StartCommand::execute_with_config(
-        client(1),
+        client(),
         Box::new(CancelPicker),
         None,
         None,
@@ -80,7 +76,11 @@ async fn project_overrides_keep_only_compatible_config_tasks() {
         ("beta", Some("Development"), Some(22)),
     ] {
         let expected_project = if project == "alpha" { 1 } else { 2 };
-        let mut client = client(2);
+        let mut client = client();
+        client
+            .expect_get_current_time_entry()
+            .times(1)
+            .returning(|| Ok(None));
         client
             .expect_create_time_entry()
             .times(1)
@@ -117,22 +117,23 @@ async fn project_overrides_keep_only_compatible_config_tasks() {
 
 #[tokio::test]
 async fn stop_failure_does_not_create_a_second_timer() {
-    let mut client = MockApiClient::new();
+    let mut client = client();
     client
-        .expect_get_user()
-        .returning(|| Ok(test_support::user()));
-    client.expect_get_entities().times(2).returning(|| {
-        let mut entities = test_support::entities();
-        entities.time_entries.push(TimeEntry {
-            id: 10,
-            ..TimeEntry::default()
-        });
-        Ok(entities)
-    });
-    client
-        .expect_update_time_entry()
+        .expect_get_current_time_entry()
         .times(1)
-        .returning(|_| Err(Box::new(ApiError::Network)));
+        .returning(|| {
+            Ok(Some(
+                TimeEntry {
+                    id: 10,
+                    ..TimeEntry::default()
+                }
+                .into(),
+            ))
+        });
+    client
+        .expect_stop_time_entry()
+        .times(1)
+        .returning(|_, _| Err(Box::new(ApiError::Network)));
     assert!(StartCommand::execute_with_config(
         client,
         Box::new(CancelPicker),

@@ -30,6 +30,7 @@ use super::models::NetworkTag;
 use super::models::NetworkTask;
 use super::models::NetworkTimeEntry;
 use super::models::NetworkWorkspace;
+use super::models::{NetworkTimerContext, TimerContext};
 
 #[cfg_attr(test, automock)]
 #[async_trait]
@@ -46,6 +47,19 @@ pub trait ApiClient {
         body: Option<Value>,
     ) -> ResultWithDefaultError<Option<Value>>;
     async fn get_entities(&self) -> ResultWithDefaultError<Entities>;
+
+    async fn get_timer_context(&self) -> ResultWithDefaultError<TimerContext>;
+    async fn get_time_entry_history(&self) -> ResultWithDefaultError<Vec<NetworkTimeEntry>>;
+    async fn get_current_time_entry(&self) -> ResultWithDefaultError<Option<NetworkTimeEntry>>;
+    async fn stop_time_entry(
+        &self,
+        workspace_id: i64,
+        time_entry_id: i64,
+    ) -> ResultWithDefaultError<NetworkTimeEntry>;
+    async fn create_network_time_entry(
+        &self,
+        time_entry: NetworkTimeEntry,
+    ) -> ResultWithDefaultError<i64>;
 
     async fn create_time_entry(&self, time_entry: TimeEntry) -> ResultWithDefaultError<i64>;
     async fn update_time_entry(&self, time_entry: TimeEntry) -> ResultWithDefaultError<i64>;
@@ -314,12 +328,51 @@ impl ApiClient for V9ApiClient {
         self.send_raw_request(path, method, body).await
     }
 
-    async fn create_time_entry(&self, time_entry: TimeEntry) -> ResultWithDefaultError<i64> {
+    async fn get_timer_context(&self) -> ResultWithDefaultError<TimerContext> {
+        let url = format!("{}/me", self.base_url);
+        let context: NetworkTimerContext = Self::send(
+            self.http_client
+                .get(url)
+                .query(&[("with_related_data", "true")]),
+        )
+        .await?;
+        Ok(context.into())
+    }
+
+    async fn get_time_entry_history(&self) -> ResultWithDefaultError<Vec<NetworkTimeEntry>> {
+        self.get_time_entries(None, None).await
+    }
+
+    async fn get_current_time_entry(&self) -> ResultWithDefaultError<Option<NetworkTimeEntry>> {
+        self.get(format!("{}/me/time_entries/current", self.base_url))
+            .await
+    }
+
+    async fn stop_time_entry(
+        &self,
+        workspace_id: i64,
+        time_entry_id: i64,
+    ) -> ResultWithDefaultError<NetworkTimeEntry> {
+        let url = format!(
+            "{}/workspaces/{}/time_entries/{}/stop",
+            self.base_url, workspace_id, time_entry_id
+        );
+        Self::send(self.http_client.patch(url)).await
+    }
+
+    async fn create_network_time_entry(
+        &self,
+        time_entry: NetworkTimeEntry,
+    ) -> ResultWithDefaultError<i64> {
         let url = format!("{}/time_entries", self.base_url);
         let network_time_entry = self
-            .post::<NetworkTimeEntry, NetworkTimeEntry>(url, &time_entry.into())
+            .post::<NetworkTimeEntry, NetworkTimeEntry>(url, &time_entry)
             .await?;
-        return Ok(network_time_entry.id);
+        Ok(network_time_entry.id)
+    }
+
+    async fn create_time_entry(&self, time_entry: TimeEntry) -> ResultWithDefaultError<i64> {
+        self.create_network_time_entry(time_entry.into()).await
     }
 
     async fn update_time_entry(&self, time_entry: TimeEntry) -> ResultWithDefaultError<i64> {
