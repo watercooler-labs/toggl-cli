@@ -48,6 +48,11 @@ pub trait ApiClient {
     ) -> ResultWithDefaultError<Option<Value>>;
     async fn get_entities(&self) -> ResultWithDefaultError<Entities>;
 
+    /// Narrow metadata reads retain raw associations independently of display enrichment.
+    async fn get_projects(&self) -> ResultWithDefaultError<Vec<NetworkProject>>;
+    async fn get_tasks(&self) -> ResultWithDefaultError<Vec<NetworkTask>>;
+    async fn get_clients(&self) -> ResultWithDefaultError<Vec<NetworkClient>>;
+
     async fn get_timer_context(&self) -> ResultWithDefaultError<TimerContext>;
 
     async fn get_time_entry_context(
@@ -134,21 +139,6 @@ impl V9ApiClient {
             params.push(("end_date", until));
         }
         Self::send(self.http_client.get(url).query(&params)).await
-    }
-
-    async fn get_projects(&self) -> ResultWithDefaultError<Vec<NetworkProject>> {
-        let url = format!("{}/me/projects", self.base_url);
-        self.get::<Vec<NetworkProject>>(url).await
-    }
-
-    async fn get_clients(&self) -> ResultWithDefaultError<Vec<NetworkClient>> {
-        let url = format!("{}/me/clients", self.base_url);
-        self.get::<Vec<NetworkClient>>(url).await
-    }
-
-    async fn get_tasks(&self) -> ResultWithDefaultError<Vec<NetworkTask>> {
-        let url = format!("{}/me/tasks", self.base_url);
-        self.get::<Vec<NetworkTask>>(url).await
     }
 
     async fn get_workspaces(&self) -> ResultWithDefaultError<Vec<NetworkWorkspace>> {
@@ -320,6 +310,21 @@ impl V9ApiClient {
 
 #[async_trait]
 impl ApiClient for V9ApiClient {
+    async fn get_projects(&self) -> ResultWithDefaultError<Vec<NetworkProject>> {
+        let url = format!("{}/me/projects", self.base_url);
+        self.get::<Vec<NetworkProject>>(url).await
+    }
+
+    async fn get_clients(&self) -> ResultWithDefaultError<Vec<NetworkClient>> {
+        let url = format!("{}/me/clients", self.base_url);
+        self.get::<Vec<NetworkClient>>(url).await
+    }
+
+    async fn get_tasks(&self) -> ResultWithDefaultError<Vec<NetworkTask>> {
+        let url = format!("{}/me/tasks", self.base_url);
+        self.get::<Vec<NetworkTask>>(url).await
+    }
+
     async fn get_user(&self) -> ResultWithDefaultError<User> {
         let url = format!("{}/me", self.base_url);
         return self.get::<User>(url).await;

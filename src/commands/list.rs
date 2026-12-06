@@ -1,7 +1,10 @@
 use crate::api::client::ApiClient;
+use crate::api::models::NetworkProject;
 use crate::arguments::Entity;
 use crate::models::ResultWithDefaultError;
+use crate::models::{Client, Project, Task};
 use serde::Serialize;
+use std::collections::HashMap;
 use std::io::{self, BufWriter, Write};
 
 pub struct ListCommand;
@@ -58,7 +61,7 @@ impl ListCommand {
         Ok(())
     }
 
-    async fn execute_to(
+    pub(crate) async fn execute_to(
         api_client: impl ApiClient,
         count: Option<usize>,
         json_flag: bool,
@@ -85,30 +88,78 @@ impl ListCommand {
         }
 
         // Fetch successfully before printing anything: an outage is not an empty list.
-        let entities = api_client.get_entities().await?;
         match entity {
             Entity::TimeEntry { json } => {
+                let entities = api_client.get_entities().await?;
                 let entries = entities.time_entries.iter().take(limit).collect::<Vec<_>>();
                 write_items(writer, &entries, json_flag || json)
             }
             Entity::Project { json } => {
-                let projects = entities.projects.values().take(limit).collect::<Vec<_>>();
+                let projects = api_client
+                    .get_projects()
+                    .await?
+                    .into_iter()
+                    .map(|project| (project.id, project))
+                    .collect::<HashMap<_, _>>()
+                    .into_values()
+                    .take(limit)
+                    .collect();
+                let projects = hydrate_projects(&api_client, projects, json_flag || json).await?;
                 write_items(writer, &projects, json_flag || json)
             }
             Entity::Task { json, project } => {
-                let mut tasks = entities
-                    .tasks
-                    .values()
+                let network_tasks = api_client.get_tasks().await?;
+                if network_tasks.is_empty() {
+                    return if json_flag || json {
+                        write_json(writer, &Vec::<Task>::new())
+                    } else {
+                        Ok(())
+                    };
+                }
+                let projects = api_client
+                    .get_projects()
+                    .await?
+                    .into_iter()
+                    .map(|project| (project.id, project))
+                    .collect::<HashMap<_, _>>();
+                // As with get_entities, orphan tasks have no displayable project.
+                // Keep raw tasks intact until selection, rather than treating display as IDs.
+                let mut tasks = network_tasks
+                    .into_iter()
                     .filter(|task| {
-                        project
-                            .as_ref()
-                            .is_none_or(|name| task.project.name == *name)
+                        projects
+                            .get(&task.project_id)
+                            .is_some_and(|p| project.as_ref().is_none_or(|name| p.name == *name))
                     })
                     .collect::<Vec<_>>();
                 tasks.sort_by(|a, b| {
-                    (&a.name, &a.project.name, a.id).cmp(&(&b.name, &b.project.name, b.id))
+                    (&a.name, &projects[&a.project_id].name, a.id).cmp(&(
+                        &b.name,
+                        &projects[&b.project_id].name,
+                        b.id,
+                    ))
                 });
                 tasks.truncate(limit);
+                let selected_projects = tasks
+                    .iter()
+                    .map(|task| (task.project_id, projects[&task.project_id].clone()))
+                    .collect::<HashMap<_, _>>()
+                    .into_values()
+                    .collect();
+                let projects = hydrate_projects(&api_client, selected_projects, json_flag || json)
+                    .await?
+                    .into_iter()
+                    .map(|project| (project.id, project))
+                    .collect::<HashMap<_, _>>();
+                let tasks = tasks
+                    .into_iter()
+                    .map(|task| Task {
+                        id: task.id,
+                        name: task.name,
+                        workspace_id: task.workspace_id,
+                        project: projects[&task.project_id].clone(),
+                    })
+                    .collect::<Vec<_>>();
                 if json_flag || json {
                     write_json(writer, &tasks)
                 } else {
@@ -128,44 +179,44 @@ impl ListCommand {
     }
 }
 
+/// Only JSON includes clients, and only selected projects can need them.
+async fn hydrate_projects(
+    api_client: &impl ApiClient,
+    projects: Vec<NetworkProject>,
+    enrich_clients: bool,
+) -> ResultWithDefaultError<Vec<Project>> {
+    let clients = if enrich_clients && projects.iter().any(|project| project.client_id.is_some()) {
+        api_client
+            .get_clients()
+            .await?
+            .into_iter()
+            .map(|client| {
+                (
+                    client.id,
+                    Client {
+                        id: client.id,
+                        name: client.name,
+                        workspace_id: client.wid,
+                    },
+                )
+            })
+            .collect::<HashMap<_, _>>()
+    } else {
+        HashMap::new()
+    };
+    Ok(projects
+        .into_iter()
+        .map(|project| {
+            let client = project.client_id.and_then(|id| clients.get(&id).cloned());
+            project.into_project(client)
+        })
+        .collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::{api::client::MockApiClient, error::ApiError};
-
-    #[tokio::test]
-    async fn task_listing_scopes_duplicate_names_and_applies_limits() {
-        for (project, limit, expected_ids) in [
-            (Some("beta"), None, vec![22]),
-            (None, Some(1), vec![11]),
-            (None, None, vec![11, 22]),
-        ] {
-            let mut client = MockApiClient::new();
-            client
-                .expect_get_entities()
-                .returning(|| Ok(crate::test_support::entities()));
-            let mut output = Vec::new();
-            ListCommand::execute_to(
-                client,
-                limit,
-                false,
-                None,
-                None,
-                Some(Entity::Task {
-                    json: true,
-                    project: project.map(String::from),
-                }),
-                &mut output,
-            )
-            .await
-            .unwrap();
-            let tasks: Vec<crate::models::Task> = serde_json::from_slice(&output).unwrap();
-            assert_eq!(
-                tasks.into_iter().map(|task| task.id).collect::<Vec<_>>(),
-                expected_ids
-            );
-        }
-    }
 
     #[tokio::test]
     async fn failed_fetches_never_emit_empty_json_or_errors_on_stdout() {

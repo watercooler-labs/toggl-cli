@@ -41,6 +41,24 @@ pub struct NetworkProject {
     pub billable: Option<bool>,
 }
 
+impl NetworkProject {
+    /// Convert for display; callers must keep raw identifiers separately for mutations.
+    pub fn into_project(self, client: Option<crate::models::Client>) -> crate::models::Project {
+        crate::models::Project {
+            id: self.id,
+            name: self.name,
+            workspace_id: self.workspace_id,
+            client,
+            is_private: self.is_private,
+            active: self.active,
+            at: self.at,
+            created_at: self.created_at,
+            color: self.color,
+            billable: self.billable,
+        }
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct NetworkClient {
     pub id: i64,
