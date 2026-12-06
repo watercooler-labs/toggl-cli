@@ -10,7 +10,8 @@ impl DeleteCommand {
     pub async fn execute(api_client: impl ApiClient, id: i64) -> ResultWithDefaultError<()> {
         match api_client.get_time_entry(id).await? {
             None => println!("{}", format!("No time entry found with id {id}").yellow()),
-            Some(entry) => {
+            Some(fetched) => {
+                let entry = fetched.entry;
                 let metadata = EntryMetadata::for_entry(&api_client, &entry).await?;
                 api_client.delete_time_entry(entry.workspace_id, id).await?;
                 println!(

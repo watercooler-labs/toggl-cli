@@ -29,6 +29,8 @@ use super::models::NetworkRenameTag;
 use super::models::NetworkTag;
 use super::models::NetworkTask;
 use super::models::NetworkTimeEntry;
+use super::models::NetworkTimeEntryWithOwner;
+use super::models::NetworkUpdateTimeEntry;
 use super::models::NetworkWorkspace;
 use super::models::{NetworkTimerContext, TimerContext};
 
@@ -60,10 +62,13 @@ pub trait ApiClient {
         entry: &NetworkTimeEntry,
     ) -> ResultWithDefaultError<TimerContext>;
 
-    async fn get_time_entry(&self, id: i64) -> ResultWithDefaultError<Option<NetworkTimeEntry>>;
+    async fn get_time_entry(
+        &self,
+        id: i64,
+    ) -> ResultWithDefaultError<Option<NetworkTimeEntryWithOwner>>;
     async fn update_network_time_entry(
         &self,
-        time_entry: NetworkTimeEntry,
+        time_entry: NetworkUpdateTimeEntry,
     ) -> ResultWithDefaultError<i64>;
 
     async fn get_time_entry_history(&self) -> ResultWithDefaultError<Vec<NetworkTimeEntry>>;
@@ -377,7 +382,10 @@ impl ApiClient for V9ApiClient {
         }
     }
 
-    async fn get_time_entry(&self, id: i64) -> ResultWithDefaultError<Option<NetworkTimeEntry>> {
+    async fn get_time_entry(
+        &self,
+        id: i64,
+    ) -> ResultWithDefaultError<Option<NetworkTimeEntryWithOwner>> {
         let response = self
             .http_client
             .get(format!("{}/me/time_entries/{id}", self.base_url))
@@ -389,7 +397,7 @@ impl ApiClient for V9ApiClient {
         }
         Self::check_response_status(response)
             .await?
-            .json::<NetworkTimeEntry>()
+            .json::<NetworkTimeEntryWithOwner>()
             .await
             .map(Some)
             .map_err(|_| Box::new(ApiError::Deserialization) as Box<dyn std::error::Error + Send>)
@@ -397,11 +405,11 @@ impl ApiClient for V9ApiClient {
 
     async fn update_network_time_entry(
         &self,
-        time_entry: NetworkTimeEntry,
+        time_entry: NetworkUpdateTimeEntry,
     ) -> ResultWithDefaultError<i64> {
         let url = format!(
             "{}/workspaces/{}/time_entries/{}",
-            self.base_url, time_entry.workspace_id, time_entry.id
+            self.base_url, time_entry.entry.workspace_id, time_entry.entry.id
         );
         let updated: NetworkTimeEntry = self.put(url, &time_entry).await?;
         Ok(updated.id)

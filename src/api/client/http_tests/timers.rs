@@ -29,6 +29,7 @@ fn bootstrap() -> Value {
 
 fn entry(id: i64, running: bool) -> Value {
     json!({"id": id, "description": format!("entry {id}"), "workspace_id": 1,
+        "user_id": 200, "uid": 200,
         "start": "2026-01-01T00:00:00Z",
         "stop": if running { Value::Null } else { json!("2026-01-01T00:01:00Z") },
         "duration": if running { -1 } else { 60 }, "billable": true,
@@ -164,6 +165,8 @@ async fn continue_cold_requests_use_dedicated_history_and_preserve_unhydrated_id
                     "/time_entries" => {
                         assert!(request.starts_with("POST "));
                         let body = request_body(request);
+                        assert!(body.get("user_id").is_none());
+                        assert!(body.get("uid").is_none());
                         assert_eq!(body["description"], "entry 41");
                         assert_eq!(body["project_id"], 90);
                         assert_eq!(body["task_id"], 91);

@@ -19,6 +19,40 @@ pub struct NetworkTimeEntry {
     pub created_with: Option<String>,
 }
 
+/// Direct reads can include another user's entry. Keep ownership out of creation payloads.
+#[derive(Deserialize, Clone, Debug)]
+pub struct NetworkTimeEntryWithOwner {
+    #[serde(flatten)]
+    pub entry: NetworkTimeEntry,
+    user_id: Option<i64>,
+    uid: Option<i64>,
+}
+
+impl NetworkTimeEntryWithOwner {
+    pub fn owner_for_update(&self) -> crate::models::ResultWithDefaultError<i64> {
+        let reason = match (self.user_id, self.uid) {
+            (Some(canonical), Some(legacy)) if canonical != legacy => {
+                "response has conflicting user_id and uid"
+            }
+            (Some(owner), _) | (None, Some(owner)) if owner > 0 => return Ok(owner),
+            (None, None) => "response has no user_id or uid",
+            _ => "response has an invalid owner ID",
+        };
+        Err(Box::new(std::io::Error::other(format!(
+            "Cannot safely edit time entry {}: {reason}; verify ownership and edit in Toggl, or retry when the API returns consistent ownership metadata",
+            self.entry.id
+        ))))
+    }
+}
+
+/// Only direct updates send fetched ownership; creates retain their existing defaults.
+#[derive(Serialize)]
+pub struct NetworkUpdateTimeEntry {
+    #[serde(flatten)]
+    pub entry: NetworkTimeEntry,
+    pub user_id: i64,
+}
+
 // Toggl represents an omitted time-entry description as either null or an empty string.
 fn deserialize_description<'de, D: serde::Deserializer<'de>>(
     deserializer: D,

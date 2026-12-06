@@ -1,6 +1,6 @@
 use super::entry_metadata::EntryMetadata;
 use crate::api::client::ApiClient;
-use crate::api::models::NetworkTimeEntry;
+use crate::api::models::{NetworkTimeEntry, NetworkUpdateTimeEntry};
 use crate::constants::DEFAULT_ENTITY_ID;
 use crate::models::{Entities, ResultWithDefaultError, TimeEntry};
 use crate::parcel::Parcel;
@@ -233,10 +233,12 @@ async fn edit_by_id(
     stop_time: Option<String>,
     editor: impl FnOnce(&TimeEntry) -> ResultWithDefaultError<TimeEntry>,
 ) -> ResultWithDefaultError<()> {
-    let Some(mut entry) = api.get_time_entry(id).await? else {
+    let Some(fetched) = api.get_time_entry(id).await? else {
         println!("{}", "No matching time entry found".yellow());
         return Ok(());
     };
+    let user_id = fetched.owner_for_update()?;
+    let mut entry = fetched.entry;
     let mut metadata = EntryMetadata::default();
     let has_flag_edits = description.is_some()
         || project_name.is_some()
@@ -336,7 +338,11 @@ async fn edit_by_id(
     if entry.task_id.is_some() {
         metadata.load_tasks(api).await?;
     }
-    api.update_network_time_entry(entry.clone()).await?;
+    api.update_network_time_entry(NetworkUpdateTimeEntry {
+        entry: entry.clone(),
+        user_id,
+    })
+    .await?;
     println!(
         "{}\n{}",
         "Time entry updated successfully".green(),

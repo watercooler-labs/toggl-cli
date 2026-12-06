@@ -5,7 +5,7 @@ use serde_json::json;
 
 fn entry(project: Option<i64>, task: Option<i64>) -> Value {
     json!({
-        "id": 42, "description": "old entry", "workspace_id": 73,
+        "id": 42, "description": "old entry", "workspace_id": 73, "user_id": 200,
         "start": "2010-01-02T03:00:00Z", "stop": "2010-01-02T04:00:00Z",
         "duration": 3600, "billable": true, "tags": ["original"],
         "project_id": project, "task_id": task, "created_with": "original-client"
@@ -597,7 +597,10 @@ async fn no_id_edit_keeps_current_else_latest_selection_and_existing_fetches() {
         expected.push(format!("PUT /time_entries/{selected} HTTP/1.1"));
         expected.sort();
         assert_eq!(routes, expected);
-        assert_eq!(written(&requests)["id"], selected);
+        let body = written(&requests);
+        assert_eq!(body["id"], selected);
+        assert!(body.get("user_id").is_none());
+        assert!(body.get("uid").is_none());
     }
 }
 
@@ -697,4 +700,132 @@ async fn no_id_edit_propagates_mutation_failure() {
             "PUT /time_entries/42 HTTP/1.1",
         ]
     );
+}
+
+fn with_owner_fields(mut raw: Value, owner_fields: Value) -> Value {
+    let fields = raw.as_object_mut().unwrap();
+    fields.remove("user_id");
+    fields.remove("uid");
+    fields.extend(owner_fields.as_object().unwrap().clone());
+    raw
+}
+
+#[tokio::test]
+async fn explicit_id_flag_and_editor_edits_preserve_canonical_or_legacy_owner() {
+    for owner_fields in [
+        json!({"user_id": 200}),
+        json!({"uid": 200}),
+        json!({"user_id": 200, "uid": 200}),
+        json!({"user_id": null, "uid": 200}),
+        json!({"user_id": 200, "uid": null}),
+    ] {
+        for in_editor in [false, true] {
+            let raw = with_owner_fields(entry(None, None), owner_fields.clone());
+            let mut server = server(2, raw.clone(), projects(), tasks()).await;
+            if in_editor {
+                editor(server.client(), |text| text.replace("old entry", "updated"))
+                    .await
+                    .unwrap();
+            } else {
+                edit(server.client(), description()).await.unwrap();
+            }
+            let mut expected = with_owner_fields(raw, json!({"user_id": 200}));
+            expected["description"] = json!("updated");
+            // No /me lookup: the fetched entry, not the requester's identity, supplies ownership.
+            assert_eq!(written(&finish(&mut server, &[GET, PUT]).await), expected);
+        }
+    }
+}
+
+#[tokio::test]
+async fn explicit_id_unknown_or_conflicting_owner_fails_before_metadata_editor_or_write() {
+    for (owner_fields, reason) in [
+        (json!({}), "no user_id or uid"),
+        (json!({"user_id": null}), "no user_id or uid"),
+        (json!({"uid": null}), "no user_id or uid"),
+        (json!({"user_id": null, "uid": null}), "no user_id or uid"),
+        (
+            json!({"user_id": 200, "uid": 201}),
+            "conflicting user_id and uid",
+        ),
+        (json!({"user_id": 0}), "invalid owner ID"),
+        (json!({"uid": -1}), "invalid owner ID"),
+    ] {
+        for in_editor in [false, true] {
+            let raw = with_owner_fields(entry(Some(10), Some(11)), owner_fields.clone());
+            let mut server = server(1, raw, projects(), tasks()).await;
+            let error = EditCommand::execute_with_editor(
+                server.client(),
+                Some(42),
+                (!in_editor).then(|| "updated".into()),
+                None,
+                None,
+                None,
+                None,
+                |_| panic!("unsafe ownership must be rejected before opening the editor"),
+            )
+            .await
+            .unwrap_err()
+            .to_string();
+            assert!(
+                error.contains("Cannot safely edit time entry 42"),
+                "{error}"
+            );
+            assert!(error.contains(reason), "{error}");
+            assert!(
+                error.contains("verify ownership and edit in Toggl"),
+                "{error}"
+            );
+            finish(&mut server, &[GET]).await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn explicit_id_delete_does_not_require_or_resolve_ownership() {
+    for owner_fields in [
+        json!({}),
+        json!({"user_id": null, "uid": null}),
+        json!({"user_id": 200, "uid": 201}),
+    ] {
+        let raw = with_owner_fields(entry(None, None), owner_fields);
+        let mut server = server(2, raw, projects(), tasks()).await;
+        DeleteCommand::execute(server.client(), 42).await.unwrap();
+        finish(&mut server, &[GET, DELETE]).await;
+    }
+}
+
+#[tokio::test]
+async fn creation_payloads_and_public_domain_json_do_not_inherit_direct_entry_owner() {
+    for domain_create in [false, true] {
+        let raw = with_owner_fields(entry(None, None), json!({"user_id": 200, "uid": 200}));
+        let response = raw.clone();
+        let mut server = Server::start(2, move |request| match request.lines().next().unwrap() {
+            "GET /me/time_entries/42 HTTP/1.1" | "POST /time_entries HTTP/1.1" => {
+                (200, response.to_string())
+            }
+            _ => (500, "unexpected request".into()),
+        })
+        .await;
+        let client = server.client();
+        let fetched = client.get_time_entry(42).await.unwrap().unwrap();
+        assert_eq!(fetched.owner_for_update().unwrap(), 200);
+        if domain_create {
+            let displayed = TimerContext::default().hydrate_time_entry(&fetched.entry);
+            let domain_json = serde_json::to_value(&displayed).unwrap();
+            assert!(domain_json.get("user_id").is_none());
+            assert!(domain_json.get("uid").is_none());
+            client.create_time_entry(displayed).await.unwrap();
+        } else {
+            client
+                .create_network_time_entry(fetched.entry)
+                .await
+                .unwrap();
+        }
+        let requests = finish(&mut server, &[GET, "POST /time_entries"]).await;
+        let body: Value =
+            serde_json::from_str(requests[1].split_once("\r\n\r\n").unwrap().1).unwrap();
+        // Full-body equality also guards all preexisting creation fields.
+        assert_eq!(body, with_owner_fields(raw, json!({})));
+    }
 }
