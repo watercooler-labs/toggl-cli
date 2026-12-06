@@ -60,6 +60,12 @@ pub trait ApiClient {
         entry: &NetworkTimeEntry,
     ) -> ResultWithDefaultError<TimerContext>;
 
+    async fn get_time_entry(&self, id: i64) -> ResultWithDefaultError<Option<NetworkTimeEntry>>;
+    async fn update_network_time_entry(
+        &self,
+        time_entry: NetworkTimeEntry,
+    ) -> ResultWithDefaultError<i64>;
+
     async fn get_time_entry_history(&self) -> ResultWithDefaultError<Vec<NetworkTimeEntry>>;
     async fn get_current_time_entry(&self) -> ResultWithDefaultError<Option<NetworkTimeEntry>>;
     async fn stop_time_entry(
@@ -280,6 +286,12 @@ impl V9ApiClient {
             .send()
             .await
             .map_err(|_| Box::new(ApiError::Network) as Box<dyn std::error::Error + Send>)?;
+        Self::check_response_status(response).await
+    }
+
+    async fn check_response_status(
+        response: reqwest::Response,
+    ) -> ResultWithDefaultError<reqwest::Response> {
         let status = response.status();
         if !status.is_success() {
             let body = response
@@ -363,6 +375,36 @@ impl ApiClient for V9ApiClient {
                 ..Default::default()
             })
         }
+    }
+
+    async fn get_time_entry(&self, id: i64) -> ResultWithDefaultError<Option<NetworkTimeEntry>> {
+        let response = self
+            .http_client
+            .get(format!("{}/me/time_entries/{id}", self.base_url))
+            .send()
+            .await
+            .map_err(|_| Box::new(ApiError::Network) as Box<dyn std::error::Error + Send>)?;
+        if response.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        Self::check_response_status(response)
+            .await?
+            .json::<NetworkTimeEntry>()
+            .await
+            .map(Some)
+            .map_err(|_| Box::new(ApiError::Deserialization) as Box<dyn std::error::Error + Send>)
+    }
+
+    async fn update_network_time_entry(
+        &self,
+        time_entry: NetworkTimeEntry,
+    ) -> ResultWithDefaultError<i64> {
+        let url = format!(
+            "{}/workspaces/{}/time_entries/{}",
+            self.base_url, time_entry.workspace_id, time_entry.id
+        );
+        let updated: NetworkTimeEntry = self.put(url, &time_entry).await?;
+        Ok(updated.id)
     }
 
     async fn get_time_entry_history(&self) -> ResultWithDefaultError<Vec<NetworkTimeEntry>> {

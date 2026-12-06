@@ -7,6 +7,7 @@ pub mod delete;
 pub mod delete_project;
 pub mod delete_tag;
 pub mod edit;
+mod entry_metadata;
 pub mod list;
 pub mod profiles;
 pub mod rename_project;
