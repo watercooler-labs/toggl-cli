@@ -520,18 +520,7 @@ impl ApiClient for V9ApiClient {
         let network_project = self
             .put::<NetworkProject, NetworkRenameProject>(url, &body)
             .await?;
-        Ok(Project {
-            id: network_project.id,
-            name: network_project.name,
-            workspace_id: network_project.workspace_id,
-            client: None,
-            is_private: network_project.is_private,
-            active: network_project.active,
-            at: network_project.at,
-            created_at: network_project.created_at,
-            color: network_project.color,
-            billable: network_project.billable,
-        })
+        Ok(network_project.into_project(None))
     }
 
     async fn get_tags(&self, workspace_id: i64) -> ResultWithDefaultError<Vec<Tag>> {

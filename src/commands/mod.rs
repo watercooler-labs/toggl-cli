@@ -10,6 +10,7 @@ pub mod edit;
 mod entry_metadata;
 pub mod list;
 pub mod profiles;
+mod project_lookup;
 pub mod rename_project;
 pub mod rename_tag;
 pub mod running;

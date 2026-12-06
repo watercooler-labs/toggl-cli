@@ -85,6 +85,20 @@ The CLI stores the API token in your operating system's keychain using [keyring-
 > set. You don't need to run the `auth` command if you have the environment
 > variable set.
 
+### API requests
+
+Project/task lists fetch only the metadata needed for their output, not time-entry
+history. Explicit-ID time-entry edits and deletes fetch the requested entry directly,
+including entries outside recent history, plus any needed project/task metadata.
+Project rename and delete each use one `GET /me/projects` lookup and one mutation;
+missing or ambiguous names cause no mutation. These reductions do not use persistent
+caching or add retries/quota handling.
+
+Project rename/delete names match exactly and case-sensitively. If multiple projects
+share a name (even across workspaces), the command now rejects the ambiguous lookup
+rather than choosing an arbitrary project. Use a specific workspace ID and project ID
+through `toggl api` for these cases.
+
 ### Profiles
 
 If you have multiple Toggl accounts (e.g. work and personal), you can

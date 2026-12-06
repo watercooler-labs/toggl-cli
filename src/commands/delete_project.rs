@@ -1,30 +1,42 @@
+use super::project_lookup::find_unique_project;
 use crate::api::client::ApiClient;
 use crate::models::ResultWithDefaultError;
 use colored::Colorize;
+use std::io::{self, Write};
 
 pub struct DeleteProjectCommand;
 
 impl DeleteProjectCommand {
     pub async fn execute(api_client: impl ApiClient, name: String) -> ResultWithDefaultError<()> {
-        let entities = api_client.get_entities().await?;
+        Self::execute_to(api_client, name, &mut io::stdout()).await
+    }
 
-        let project = entities.projects.values().find(|p| p.name == name).cloned();
+    pub(crate) async fn execute_to(
+        api_client: impl ApiClient,
+        name: String,
+        writer: &mut impl Write,
+    ) -> ResultWithDefaultError<()> {
+        let project = find_unique_project(&api_client, &name).await?;
 
         match project {
-            None => println!(
+            None => writeln!(
+                writer,
                 "{}",
                 format!("No project found with name '{name}'").yellow()
             ),
             Some(project) => {
-                match api_client
+                api_client
                     .delete_project(project.workspace_id, project.id)
-                    .await
-                {
-                    Err(error) => return Err(error),
-                    Ok(()) => println!("{}\n{}", "Project deleted successfully".green(), project),
-                }
+                    .await?;
+                writeln!(
+                    writer,
+                    "{}\n{}",
+                    "Project deleted successfully".green(),
+                    project.into_project(None)
+                )
             }
         }
+        .map_err(|err| Box::new(err) as Box<dyn std::error::Error + Send>)?;
 
         Ok(())
     }
