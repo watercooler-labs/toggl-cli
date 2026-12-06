@@ -428,3 +428,206 @@ async fn start_accepts_null_metadata_and_unnamed_current_timer() {
         ]
     );
 }
+
+#[tokio::test]
+async fn running_and_standalone_stop_null_current_need_only_one_read() {
+    use crate::commands::{
+        running::RunningTimeEntryCommand,
+        stop::{StopCommand, StopCommandOrigin},
+    };
+    for stop in [false, true] {
+        let mut server = Server::start(1, |_| (200, "null")).await;
+        if stop {
+            assert!(
+                StopCommand::execute(&server.client(), StopCommandOrigin::CommandLine)
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
+        } else {
+            RunningTimeEntryCommand::execute(server.client())
+                .await
+                .unwrap();
+        }
+        assert_eq!(
+            request_lines(&server.finish().await),
+            ["GET /me/time_entries/current HTTP/1.1"]
+        );
+    }
+}
+
+#[tokio::test]
+async fn running_and_standalone_stop_fetch_metadata_only_for_assigned_timers() {
+    use crate::commands::{
+        running::RunningTimeEntryCommand,
+        stop::{StopCommand, StopCommandOrigin},
+    };
+    for stop in [false, true] {
+        for (project_id, task_id) in [
+            (None, None),
+            (Some(10), None),
+            (Some(10), Some(11)),
+            (None, Some(11)),
+            (Some(90), Some(91)),
+        ] {
+            let assigned = project_id.is_some() || task_id.is_some();
+            let mut server = Server::start(
+                1 + usize::from(assigned) + usize::from(stop),
+                move |request| {
+                    let body = match request_path(request) {
+                        "/me?with_related_data=true" => bootstrap(),
+                        "/me/time_entries/current" | "/workspaces/1/time_entries/42/stop" => {
+                            let stopping = request_path(request).ends_with("/stop");
+                            let mut body = entry(42, !stopping);
+                            body["project_id"] = json!(project_id);
+                            body["task_id"] = json!(task_id);
+                            if stopping {
+                                assert!(request.starts_with("PATCH "));
+                                assert!(request.split_once("\r\n\r\n").unwrap().1.is_empty());
+                                // The authoritative response can differ from the original current read.
+                                body["description"] = json!("server description");
+                                body["start"] = json!("2026-01-01T00:00:10Z");
+                                body["stop"] = json!("2026-01-01T00:01:43Z");
+                                body["duration"] = json!(93);
+                            }
+                            body
+                        }
+                        path => panic!("unexpected request {path}"),
+                    };
+                    (200, body.to_string())
+                },
+            )
+            .await;
+            if stop {
+                let stopped =
+                    StopCommand::execute(&server.client(), StopCommandOrigin::CommandLine)
+                        .await
+                        .unwrap()
+                        .unwrap();
+                assert_eq!(stopped.id, 42);
+                assert_eq!(stopped.description, "server description");
+                assert_eq!(stopped.start.to_string(), "2026-01-01T00:00:10Z");
+                assert_eq!(stopped.stop.unwrap().to_string(), "2026-01-01T00:01:43Z");
+                assert_eq!(stopped.duration, 93);
+                assert!(stopped.billable);
+                assert_eq!(stopped.tags, ["retained"]);
+                assert_eq!(
+                    stopped.project.as_ref().map(|p| p.id),
+                    project_id.filter(|id| *id == 10)
+                );
+                assert_eq!(
+                    stopped.task.as_ref().map(|t| t.id),
+                    task_id.filter(|id| *id == 11)
+                );
+                if project_id == Some(10) {
+                    assert!(stopped.to_string().contains("Project"));
+                }
+                if task_id == Some(11) {
+                    assert!(stopped.to_string().contains("Task"));
+                }
+            } else {
+                RunningTimeEntryCommand::execute(server.client())
+                    .await
+                    .unwrap();
+            }
+            let mut expected = vec!["GET /me/time_entries/current HTTP/1.1"];
+            if assigned {
+                expected.push("GET /me?with_related_data=true HTTP/1.1");
+            }
+            if stop {
+                expected.push("PATCH /workspaces/1/time_entries/42/stop HTTP/1.1");
+            }
+            assert_eq!(request_lines(&server.finish().await), expected);
+        }
+    }
+}
+
+#[tokio::test]
+async fn running_and_standalone_stop_propagate_errors_without_extra_requests() {
+    use crate::commands::{
+        running::RunningTimeEntryCommand,
+        stop::{StopCommand, StopCommandOrigin},
+    };
+    for stop in [false, true] {
+        let mut paths = vec!["/me/time_entries/current", "/me?with_related_data=true"];
+        if stop {
+            paths.push("/workspaces/1/time_entries/42/stop");
+        }
+        for (index, failing_path) in paths.clone().into_iter().enumerate() {
+            let mut server = Server::start(index + 1, move |request| {
+                let path = request_path(request);
+                if path == failing_path {
+                    return (503, "unavailable".to_string());
+                }
+                let body = match path {
+                    "/me/time_entries/current" => entry(42, true),
+                    "/me?with_related_data=true" => bootstrap(),
+                    path => panic!("unexpected request {path}"),
+                };
+                (200, body.to_string())
+            })
+            .await;
+            let error = if stop {
+                StopCommand::execute(&server.client(), StopCommandOrigin::CommandLine)
+                    .await
+                    .unwrap_err()
+            } else {
+                RunningTimeEntryCommand::execute(server.client())
+                    .await
+                    .unwrap_err()
+            };
+            assert!(error.to_string().contains("HTTP 503"));
+            assert!(error.to_string().contains("unavailable"));
+            let expected: Vec<_> = paths[..=index]
+                .iter()
+                .map(|path| {
+                    format!(
+                        "{} {path} HTTP/1.1",
+                        if path.ends_with("/stop") {
+                            "PATCH"
+                        } else {
+                            "GET"
+                        }
+                    )
+                })
+                .collect();
+            assert_eq!(request_lines(&server.finish().await), expected);
+        }
+    }
+}
+
+#[tokio::test]
+async fn standalone_stop_null_metadata_keeps_raw_ids_out_of_mutation_payloads() {
+    use crate::commands::stop::{StopCommand, StopCommandOrigin};
+    let mut server = Server::start(3, |request| {
+        let body = match request_path(request) {
+            "/me/time_entries/current" => entry(42, true),
+            "/me?with_related_data=true" => {
+                json!({"default_workspace_id": 1, "projects": null, "tasks": null})
+            }
+            "/workspaces/1/time_entries/42/stop" => {
+                assert!(request.starts_with("PATCH "));
+                assert!(request.split_once("\r\n\r\n").unwrap().1.is_empty());
+                entry(42, false)
+            }
+            path => panic!("unexpected request {path}"),
+        };
+        (200, body.to_string())
+    })
+    .await;
+    let stopped = StopCommand::execute(&server.client(), StopCommandOrigin::CommandLine)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(stopped.project.is_none());
+    assert!(stopped.task.is_none());
+    assert_eq!(stopped.duration, 60);
+    assert_eq!(
+        request_lines(&server.finish().await),
+        [
+            "GET /me/time_entries/current HTTP/1.1",
+            "GET /me?with_related_data=true HTTP/1.1",
+            "PATCH /workspaces/1/time_entries/42/stop HTTP/1.1",
+        ]
+    );
+}

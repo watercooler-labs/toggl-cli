@@ -49,6 +49,12 @@ pub trait ApiClient {
     async fn get_entities(&self) -> ResultWithDefaultError<Entities>;
 
     async fn get_timer_context(&self) -> ResultWithDefaultError<TimerContext>;
+
+    async fn get_time_entry_context(
+        &self,
+        entry: &NetworkTimeEntry,
+    ) -> ResultWithDefaultError<TimerContext>;
+
     async fn get_time_entry_history(&self) -> ResultWithDefaultError<Vec<NetworkTimeEntry>>;
     async fn get_current_time_entry(&self) -> ResultWithDefaultError<Option<NetworkTimeEntry>>;
     async fn stop_time_entry(
@@ -337,6 +343,21 @@ impl ApiClient for V9ApiClient {
         )
         .await?;
         Ok(context.into())
+    }
+
+    /// Unassigned timers need no metadata; assigned timers share the bootstrap display context.
+    async fn get_time_entry_context(
+        &self,
+        entry: &NetworkTimeEntry,
+    ) -> ResultWithDefaultError<TimerContext> {
+        if entry.project_id.is_some() || entry.task_id.is_some() {
+            self.get_timer_context().await
+        } else {
+            Ok(TimerContext {
+                default_workspace_id: entry.workspace_id,
+                ..Default::default()
+            })
+        }
     }
 
     async fn get_time_entry_history(&self) -> ResultWithDefaultError<Vec<NetworkTimeEntry>> {

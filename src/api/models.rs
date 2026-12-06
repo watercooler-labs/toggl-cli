@@ -124,7 +124,7 @@ pub struct NetworkTimerContext {
     pub workspaces: Option<Vec<NetworkWorkspace>>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub struct TimerContext {
     pub default_workspace_id: i64,
     pub projects: std::collections::HashMap<i64, crate::models::Project>,

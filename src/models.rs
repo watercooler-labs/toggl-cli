@@ -277,6 +277,7 @@ impl TimeEntry {
         }
     }
 
+    #[cfg(test)]
     pub fn as_stopped_time_entry(&self, stop: Timestamp) -> TimeEntry {
         TimeEntry {
             stop: Some(stop),

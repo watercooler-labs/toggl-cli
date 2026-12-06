@@ -2,7 +2,6 @@ use crate::api;
 use crate::models;
 use api::client::ApiClient;
 use colored::Colorize;
-use jiff::Timestamp;
 use models::{ResultWithDefaultError, TimeEntry};
 
 pub struct StopCommand;
@@ -16,8 +15,7 @@ impl StopCommand {
         api_client: &impl ApiClient,
         origin: StopCommandOrigin,
     ) -> ResultWithDefaultError<Option<TimeEntry>> {
-        let entities = api_client.get_entities().await?;
-        match entities.running_time_entry() {
+        match api_client.get_current_time_entry().await? {
             None => {
                 match origin {
                     StopCommandOrigin::CommandLine => {
@@ -27,18 +25,19 @@ impl StopCommand {
 
                 Ok(None)
             }
-            Some(running_time_entry) => {
-                let stop_time = Timestamp::now();
-                let stopped_time_entry = running_time_entry.as_stopped_time_entry(stop_time);
-                api_client
-                    .update_time_entry(stopped_time_entry.clone())
+            Some(running) => {
+                // Resolve display metadata before mutation so lookup failures cannot hide a stop.
+                let context = api_client.get_time_entry_context(&running).await?;
+                let stopped = api_client
+                    .stop_time_entry(running.workspace_id, running.id)
                     .await?;
+                let stopped_time_entry = context.hydrate_time_entry(&stopped);
 
                 let message = match origin {
                     StopCommandOrigin::CommandLine => "Time entry stopped successfully".green(),
                 };
 
-                println!("{}\n{}", message, stopped_time_entry.clone());
+                println!("{}\n{}", message, stopped_time_entry);
 
                 Ok(Some(stopped_time_entry))
             }
