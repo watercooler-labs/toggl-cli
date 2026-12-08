@@ -54,7 +54,7 @@ tempfile = "3"
 rpassword = "7.4.0"
 
 [target.'cfg(unix)'.dependencies]
-skim = "0.10.4"
+skim = { version = "5.9.0", default-features = false }
 
 [dev-dependencies]
 # Testing

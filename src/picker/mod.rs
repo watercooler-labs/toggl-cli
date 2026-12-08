@@ -2,9 +2,7 @@ mod fzf;
 #[cfg(unix)]
 mod skim;
 
-use std::borrow::BorrowMut;
 use std::fmt::Display;
-use std::str::FromStr;
 
 use crate::constants;
 use crate::models;
@@ -28,28 +26,6 @@ pub enum PickableItemKind {
 pub struct PickableItem {
     key: PickableItemKey,
     formatted: String,
-}
-
-impl FromStr for PickableItemKey {
-    type Err = ();
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let mut split_string = s.split(' ');
-        let pieces = split_string.borrow_mut();
-        let kind = match pieces.next().unwrap() {
-            "TimeEntry" => PickableItemKind::TimeEntry,
-            "Project" => PickableItemKind::Project,
-            "Task" => PickableItemKind::Task,
-            _ => return Err(()),
-        };
-
-        let id = match pieces.next().unwrap().parse::<i64>() {
-            Ok(id) => id,
-            Err(_) => return Err(()),
-        };
-
-        Ok(PickableItemKey { kind, id })
-    }
 }
 
 impl Display for PickableItemKey {
