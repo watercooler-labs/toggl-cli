@@ -3066,7 +3066,7 @@ checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 
 [[package]]
 name = "toggl"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "apple-native-keyring-store",
  "async-trait",
