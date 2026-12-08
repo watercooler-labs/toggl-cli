@@ -34,24 +34,23 @@ keyring-core = "1.1.0"
 
 # Config
 directories = "6.0.0"
-lazy_static = "1.4.0"
-regex = "1.7.3"
-toml = "0.7.3"
+regex = "1.13.2"
+toml = "1.2.3"
 
 # API
-serde = { version = "1.0.159", features = ["derive"] }
+serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.157"
-reqwest = { version = "0.12.28", features = ["json"] }
-tokio = { version = "1.27.0", features = ["full"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["native-tls", "http2", "system-proxy", "charset", "json", "query"] }
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }
 base64 = "0.23.1"
-async-trait = "0.1.68"
+async-trait = "0.1.92"
 
 # Models
 jiff = { version = "1.1.0", default-features = false, features = ["std", "serde"] }
-tempfile = "3"
+tempfile = "3.27.0"
 
 # For token reading
-rpassword = "7.4.0"
+rpassword = "7.5.5"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 apple-native-keyring-store = { version = "1.0.3", features = ["keychain"] }
@@ -73,5 +72,6 @@ skim = { version = "5.9.0", default-features = false }
 
 [dev-dependencies]
 # Testing
-mockall = "0.11.4"
-tokio-test = "0.4.2"
+mockall = "0.15.0"
+tokio = { version = "1.54.1", features = ["io-util", "net", "time"] }
+tokio-test = "0.4.6"

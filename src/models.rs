@@ -6,8 +6,8 @@ use std::collections::HashMap;
 use colored::{ColoredString, Colorize};
 use colors_transform::{Color, Rgb};
 use jiff::{SignedDuration, Timestamp};
-use lazy_static::lazy_static;
 use serde::{Deserialize, Serialize};
+use std::sync::LazyLock;
 
 pub type ResultWithDefaultError<T> = Result<T, Box<dyn std::error::Error + Send>>;
 
@@ -108,13 +108,8 @@ pub struct Workspace {
     pub admin: bool,
 }
 
-lazy_static! {
-    pub static ref HAS_TRUECOLOR_SUPPORT: bool = if let Ok(truecolor) = env::var("COLORTERM") {
-        truecolor == "truecolor" || truecolor == "24bit"
-    } else {
-        false
-    };
-}
+static HAS_TRUECOLOR_SUPPORT: LazyLock<bool> =
+    LazyLock::new(|| matches!(env::var("COLORTERM").as_deref(), Ok("truecolor" | "24bit")));
 
 impl Project {
     fn text_in_closest_terminal_color(
@@ -193,7 +188,7 @@ impl Project {
                 let green = color.get_green().round() as u8;
                 let blue = color.get_blue().round() as u8;
 
-                if HAS_TRUECOLOR_SUPPORT.to_owned() {
+                if *HAS_TRUECOLOR_SUPPORT {
                     text.truecolor(red, green, blue).bold()
                 } else {
                     self.text_in_closest_terminal_color(text, red, green, blue)
@@ -216,7 +211,7 @@ impl std::fmt::Display for Project {
                     let green = color.get_green().round() as u8;
                     let blue = color.get_blue().round() as u8;
 
-                    if HAS_TRUECOLOR_SUPPORT.to_owned() {
+                    if *HAS_TRUECOLOR_SUPPORT {
                         self.name.truecolor(red, green, blue).bold()
                     } else {
                         self.name_in_closest_terminal_color(red, green, blue).bold()
@@ -504,6 +499,24 @@ impl Parcel for TimeEntry {
     }
 }
 
+fn parse_field<T: std::str::FromStr>(
+    field: &str,
+    value: &str,
+    line_no: usize,
+) -> ResultWithDefaultError<T>
+where
+    T::Err: std::fmt::Display,
+{
+    value
+        .parse::<T>()
+        .map_err(|e| -> Box<dyn std::error::Error + Send> {
+            Box::new(std::io::Error::other(format!(
+                "line {}: invalid {field} \"{value}\": {e}",
+                line_no + 1
+            )))
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -527,22 +540,4 @@ mod tests {
             (start, stopped.stop, stopped.duration)
         );
     }
-}
-
-fn parse_field<T: std::str::FromStr>(
-    field: &str,
-    value: &str,
-    line_no: usize,
-) -> ResultWithDefaultError<T>
-where
-    T::Err: std::fmt::Display,
-{
-    value
-        .parse::<T>()
-        .map_err(|e| -> Box<dyn std::error::Error + Send> {
-            Box::new(std::io::Error::other(format!(
-                "line {}: invalid {field} \"{value}\": {e}",
-                line_no + 1
-            )))
-        })
 }
