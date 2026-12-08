@@ -137,7 +137,21 @@ impl StartCommand {
         task: Option<String>,
         load_config: impl FnOnce(Entities) -> ResultWithDefaultError<TimeEntry>,
     ) -> ResultWithDefaultError<()> {
-        let context = api_client.get_timer_context().await?;
+        let mut context = api_client.get_timer_context().await?;
+        let missing_selection = project_name.as_ref().is_some_and(|name| {
+            let project = context.projects.values().find(|p| p.name == *name);
+            project.is_none()
+                || task.as_ref().is_some_and(|task_name| {
+                    !context.tasks.values().any(|t| {
+                        t.name == *task_name && Some(t.project.id) == project.map(|p| p.id)
+                    })
+                })
+        });
+        if missing_selection {
+            if let Some(refreshed) = api_client.refresh_timer_context().await? {
+                context = refreshed;
+            }
+        }
         let workspace_id = context.default_workspace_id;
         let entities = context.clone().into_entities();
         let default_time_entry = load_config(entities.clone())?;

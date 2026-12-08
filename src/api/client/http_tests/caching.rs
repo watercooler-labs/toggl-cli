@@ -244,6 +244,133 @@ async fn errors_and_invalid_json_are_not_cached() {
 }
 
 #[tokio::test]
+async fn start_refreshes_missing_names_once_then_runs_without_metadata_requests() {
+    use crate::{commands::start::StartCommand, models::TimeEntry, test_support::CancelPicker};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let dir = tempfile::tempdir().unwrap();
+    let bootstraps = AtomicUsize::new(0);
+    let mut server = Server::start(6, move |request| {
+        if request.starts_with("GET /me?") {
+            let mut data = bootstrap();
+            if bootstraps.fetch_add(1, Ordering::Relaxed) == 0 {
+                data["projects"] = json!([]);
+            }
+            (200, data.to_string())
+        } else if request.starts_with("GET /me/time_entries/current ") {
+            (200, "null".into())
+        } else if request.starts_with("POST /time_entries ") {
+            let mut body: Value =
+                serde_json::from_str(request.split_once("\r\n\r\n").unwrap().1).unwrap();
+            body["id"] = json!(42);
+            (200, body.to_string())
+        } else {
+            (500, "unexpected".into())
+        }
+    })
+    .await;
+    cached_client(&server, dir.path(), CacheOptions::default())
+        .get_timer_context()
+        .await
+        .unwrap();
+    for _ in 0..2 {
+        StartCommand::execute_with_config(
+            cached_client(&server, dir.path(), CacheOptions::default()),
+            Box::new(CancelPicker),
+            Some("work".into()),
+            Some("Project".into()),
+            None,
+            false,
+            false,
+            None,
+            |_| Ok(TimeEntry::default()),
+        )
+        .await
+        .unwrap();
+    }
+    let requests = server.finish().await;
+    assert_eq!(
+        requests
+            .iter()
+            .filter(|r| r.starts_with("GET /me?"))
+            .count(),
+        2
+    );
+    assert_eq!(
+        requests
+            .iter()
+            .filter(|r| r.starts_with("GET /me/time_entries/current "))
+            .count(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn genuine_cached_name_miss_refreshes_once_without_writing() {
+    use crate::{commands::start::StartCommand, models::TimeEntry, test_support::CancelPicker};
+    let dir = tempfile::tempdir().unwrap();
+    let mut server = Server::start(2, |_| (200, bootstrap().to_string())).await;
+    cached_client(&server, dir.path(), CacheOptions::default())
+        .get_timer_context()
+        .await
+        .unwrap();
+    let result = StartCommand::execute_with_config(
+        cached_client(&server, dir.path(), CacheOptions::default()),
+        Box::new(CancelPicker),
+        None,
+        Some("missing".into()),
+        None,
+        false,
+        false,
+        None,
+        |_| Ok(TimeEntry::default()),
+    )
+    .await;
+    assert!(result.unwrap_err().to_string().contains("not found"));
+    server.finish().await;
+}
+
+#[tokio::test]
+async fn implicit_edits_preserve_ids_missing_from_cached_metadata() {
+    use crate::commands::edit::EditCommand;
+    let dir = tempfile::tempdir().unwrap();
+    let raw = json!({"id":42,"description":"old", "workspace_id":1,"user_id":200,
+        "start":"2026-01-01T00:00:00Z","stop":null,"duration":-1,"billable":false,
+        "project_id":999,"task_id":998,"tags":[]});
+    let mut server = Server::start(4, move |request| {
+        if request.starts_with("GET /me?") {
+            (200, bootstrap().to_string())
+        } else if request.starts_with("GET /me/time_entries ") {
+            (200, json!([raw]).to_string())
+        } else {
+            (200, raw.to_string())
+        }
+    })
+    .await;
+    cached_client(&server, dir.path(), CacheOptions::default())
+        .get_timer_context()
+        .await
+        .unwrap();
+    EditCommand::execute(
+        cached_client(&server, dir.path(), CacheOptions::default()),
+        None,
+        Some("changed".into()),
+        None,
+        None,
+        None,
+        None,
+    )
+    .await
+    .unwrap();
+    let requests = server.finish().await;
+    let write = requests.iter().find(|r| r.starts_with("PUT ")).unwrap();
+    let body: Value = serde_json::from_str(write.split_once("\r\n\r\n").unwrap().1).unwrap();
+    assert_eq!(body["project_id"], 999);
+    assert_eq!(body["task_id"], 998);
+    assert_eq!(body["user_id"], 200);
+    assert_eq!(body["description"], "changed");
+}
+
+#[tokio::test]
 async fn tags_are_workspace_scoped_and_tag_writes_invalidate_them() {
     let dir = tempfile::tempdir().unwrap();
     let mut server = Server::start(4, |request| {

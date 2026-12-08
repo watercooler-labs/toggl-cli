@@ -22,7 +22,25 @@ impl EntryMetadata {
         if entry.task_id.is_some() {
             metadata.load_tasks(api).await?;
         }
+        if entry
+            .project_id
+            .is_some_and(|id| !metadata.context.projects.contains_key(&id))
+            || entry
+                .task_id
+                .is_some_and(|id| !metadata.context.tasks.contains_key(&id))
+        {
+            metadata.refresh(api).await?;
+        }
         Ok(metadata)
+    }
+
+    pub async fn refresh(&mut self, api: &impl ApiClient) -> ResultWithDefaultError<()> {
+        if let Some(context) = api.refresh_timer_context().await? {
+            self.context = context;
+            self.projects_loaded = true;
+            self.tasks_loaded = true;
+        }
+        Ok(())
     }
 
     pub async fn load_projects(&mut self, api: &impl ApiClient) -> ResultWithDefaultError<()> {

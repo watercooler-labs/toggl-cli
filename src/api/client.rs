@@ -92,7 +92,6 @@ pub trait ApiClient {
     ) -> ResultWithDefaultError<i64>;
 
     async fn create_time_entry(&self, time_entry: TimeEntry) -> ResultWithDefaultError<i64>;
-    async fn update_time_entry(&self, time_entry: TimeEntry) -> ResultWithDefaultError<i64>;
     async fn get_time_entries_filtered(
         &self,
         since: Option<String>,
@@ -276,7 +275,10 @@ impl V9ApiClient {
         if let Some(cache) = &mut cache {
             // Raw requests can change arbitrary resources, including through absolute URLs.
             // Reports POSTs are queries, not mutations.
-            if !url.contains("/reports/api/") {
+            let report_query = method == reqwest::Method::POST
+                && reqwest::Url::parse(&url)
+                    .is_ok_and(|url| url.path().starts_with("/reports/api/"));
+            if !report_query {
                 cache.invalidate_all();
                 cache.persist();
             }
@@ -639,14 +641,6 @@ impl ApiClient for V9ApiClient {
 
     async fn create_time_entry(&self, time_entry: TimeEntry) -> ResultWithDefaultError<i64> {
         self.create_network_time_entry(time_entry.into()).await
-    }
-
-    async fn update_time_entry(&self, time_entry: TimeEntry) -> ResultWithDefaultError<i64> {
-        let url = format!("{}/time_entries/{}", self.base_url, time_entry.id);
-        let network_time_entry = self
-            .put::<NetworkTimeEntry, NetworkTimeEntry>(url, &time_entry.into())
-            .await?;
-        return Ok(network_time_entry.id);
     }
 
     async fn delete_time_entry(

@@ -543,7 +543,7 @@ async fn explicit_id_empty_metadata_keeps_orphaned_ids_in_flag_and_editor_writes
 }
 
 #[tokio::test]
-async fn no_id_edit_keeps_current_else_latest_selection_and_existing_fetches() {
+async fn no_id_edit_keeps_current_else_latest_selection_and_uses_raw_entry() {
     for running in [false, true] {
         let mut current = entry(None, None);
         current["id"] = json!(12);
@@ -556,13 +556,20 @@ async fn no_id_edit_keeps_current_else_latest_selection_and_existing_fetches() {
         latest["start"] = json!("2026-01-01T00:00:00Z");
         latest["stop"] = json!("2026-01-01T01:00:00Z");
         let selected = if running { 12 } else { 13 };
-        let mut server = Server::start(6, move |request| {
+        let mut server = Server::start(3, move |request| {
             if request.starts_with("GET /me/time_entries ") {
                 (200, json!([current, latest]).to_string())
-            } else if request.starts_with(&format!("PUT /time_entries/{selected} ")) {
+            } else if request.starts_with(&format!("GET /me/time_entries/{selected} ")) {
+                (
+                    200,
+                    if running {
+                        current.to_string()
+                    } else {
+                        latest.to_string()
+                    },
+                )
+            } else if request.starts_with(&format!("PUT /workspaces/73/time_entries/{selected} ")) {
                 (200, latest.to_string())
-            } else if request.starts_with("GET ") {
-                (200, "[]".into())
             } else {
                 (500, "unexpected".into())
             }
@@ -585,22 +592,16 @@ async fn no_id_edit_keeps_current_else_latest_selection_and_existing_fetches() {
             .map(|r| r.lines().next().unwrap().to_string())
             .collect();
         routes.sort();
-        let mut expected: Vec<_> = [
-            "GET /me/time_entries",
-            PROJECTS,
-            TASKS,
-            "GET /me/clients",
-            "GET /me/workspaces",
-        ]
-        .iter()
-        .map(|p| format!("{p} HTTP/1.1"))
-        .collect();
-        expected.push(format!("PUT /time_entries/{selected} HTTP/1.1"));
+        let mut expected = vec![
+            "GET /me/time_entries HTTP/1.1".to_string(),
+            format!("GET /me/time_entries/{selected} HTTP/1.1"),
+            format!("PUT /workspaces/73/time_entries/{selected} HTTP/1.1"),
+        ];
         expected.sort();
         assert_eq!(routes, expected);
         let body = written(&requests);
         assert_eq!(body["id"], selected);
-        assert!(body.get("user_id").is_none());
+        assert_eq!(body["user_id"], 200);
         assert!(body.get("uid").is_none());
     }
 }
@@ -664,13 +665,13 @@ async fn explicit_id_editor_failure_and_invalid_utf8_never_write() {
 
 #[tokio::test]
 async fn no_id_edit_propagates_mutation_failure() {
-    let mut server = Server::start(6, |request| {
+    let mut server = Server::start(3, |request| {
         if request.starts_with("GET /me/time_entries ") {
             (200, json!([entry(None, None)]).to_string())
-        } else if request.starts_with("PUT /time_entries/42 ") {
+        } else if request.starts_with("PUT /workspaces/73/time_entries/42 ") {
             (403, "denied".into())
-        } else if request.starts_with("GET ") {
-            (200, "[]".into())
+        } else if request.starts_with("GET /me/time_entries/42 ") {
+            (200, entry(None, None).to_string())
         } else {
             (500, "unexpected".into())
         }
@@ -693,12 +694,9 @@ async fn no_id_edit_propagates_mutation_failure() {
     assert_eq!(
         routes,
         [
-            "GET /me/clients HTTP/1.1",
-            "GET /me/projects HTTP/1.1",
-            "GET /me/tasks HTTP/1.1",
             "GET /me/time_entries HTTP/1.1",
-            "GET /me/workspaces HTTP/1.1",
-            "PUT /time_entries/42 HTTP/1.1",
+            "GET /me/time_entries/42 HTTP/1.1",
+            "PUT /workspaces/73/time_entries/42 HTTP/1.1",
         ]
     );
 }

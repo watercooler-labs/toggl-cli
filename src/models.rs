@@ -35,31 +35,11 @@ pub struct Entities {
 }
 
 impl Entities {
-    pub fn running_time_entry(&self) -> Option<TimeEntry> {
-        self.time_entries.iter().find(|te| te.is_running()).cloned()
-    }
-
     pub fn workspace_id_for_name(&self, name: &str) -> Option<i64> {
         self.workspaces
             .iter()
             .find(|w| w.name == name)
             .map(|w| w.id)
-    }
-
-    pub fn project_for_name(&self, workspace_id: i64, name: &str) -> Option<Project> {
-        self.projects
-            .values()
-            .find(|p| p.workspace_id == workspace_id && p.name == name)
-            .cloned()
-    }
-
-    pub fn task_for_name(&self, workspace_id: i64, project_id: i64, name: &str) -> Option<Task> {
-        self.tasks
-            .values()
-            .find(|t| {
-                t.workspace_id == workspace_id && t.project.id == project_id && t.name == name
-            })
-            .cloned()
     }
 }
 

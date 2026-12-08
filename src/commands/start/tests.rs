@@ -11,6 +11,7 @@ fn client() -> MockApiClient {
         .expect_get_timer_context()
         .times(1)
         .returning(|| Ok(test_support::timer_context()));
+    client.expect_refresh_timer_context().returning(|| Ok(None));
     client
 }
 
