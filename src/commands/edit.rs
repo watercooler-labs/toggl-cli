@@ -2,8 +2,8 @@ use crate::api::client::ApiClient;
 use crate::constants::DEFAULT_ENTITY_ID;
 use crate::models::{Entities, ResultWithDefaultError, TimeEntry};
 use crate::parcel::Parcel;
-use chrono::{DateTime, Utc};
 use colored::Colorize;
+use jiff::Timestamp;
 
 pub struct EditCommand;
 
@@ -68,9 +68,9 @@ fn select_entry(entities: &Entities, id: Option<i64>) -> Option<TimeEntry> {
     })
 }
 
-fn parse_timestamp(field: &str, value: &str) -> ResultWithDefaultError<DateTime<Utc>> {
-    DateTime::parse_from_rfc3339(value)
-        .map(|dt| dt.with_timezone(&Utc))
+fn parse_timestamp(field: &str, value: &str) -> ResultWithDefaultError<Timestamp> {
+    value
+        .parse::<Timestamp>()
         .map_err(|e| -> Box<dyn std::error::Error + Send> {
             Box::new(std::io::Error::other(format!(
                 "{field} \"{value}\" is not a valid RFC3339 timestamp: {e}"
@@ -119,8 +119,8 @@ fn apply_flag_edits(
     };
 
     let duration = match stop {
-        Some(stop) => (stop - start).num_seconds(),
-        None => -start.timestamp(),
+        Some(stop) => (stop - start).as_secs(),
+        None => -start.as_second(),
     };
 
     Ok(TimeEntry {

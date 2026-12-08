@@ -250,7 +250,8 @@ impl StartCommand {
         // Validate configuration, flags and interactive selection before making
         // any writes. A typo or cancelled picker must leave the old timer alone.
         StopCommand::execute(&api_client, StopCommandOrigin::StartCommand).await?;
-        let time_entry_to_create = time_entry_to_create.as_running_time_entry(chrono::Utc::now());
+        let time_entry_to_create =
+            time_entry_to_create.as_running_time_entry(jiff::Timestamp::now());
         api_client
             .create_time_entry(time_entry_to_create.clone())
             .await?;

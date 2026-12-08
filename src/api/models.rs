@@ -1,4 +1,4 @@
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::models::TimeEntry;
@@ -7,8 +7,8 @@ use crate::models::TimeEntry;
 pub struct NetworkTimeEntry {
     pub id: i64,
     pub description: String,
-    pub start: DateTime<Utc>,
-    pub stop: Option<DateTime<Utc>>,
+    pub start: Timestamp,
+    pub stop: Option<Timestamp>,
     pub duration: i64,
     pub billable: bool,
     pub workspace_id: i64,
@@ -26,9 +26,9 @@ pub struct NetworkProject {
     pub client_id: Option<i64>,
     pub is_private: bool,
     pub active: bool,
-    pub at: DateTime<Utc>,
-    pub created_at: DateTime<Utc>,
-    pub server_deleted_at: Option<DateTime<Utc>>,
+    pub at: Timestamp,
+    pub created_at: Timestamp,
+    pub server_deleted_at: Option<Timestamp>,
     pub color: String,
     pub billable: Option<bool>,
 }

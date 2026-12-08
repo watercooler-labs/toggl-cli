@@ -3,9 +3,9 @@ use std::{cmp, env};
 use crate::{constants, parcel::Parcel};
 use std::collections::HashMap;
 
-use chrono::{DateTime, Duration, Utc};
 use colored::{ColoredString, Colorize};
 use colors_transform::{Color, Rgb};
+use jiff::{SignedDuration, Timestamp};
 use lazy_static::lazy_static;
 use serde::{Deserialize, Serialize};
 
@@ -76,8 +76,8 @@ pub struct User {
 pub struct TimeEntry {
     pub id: i64,
     pub description: String,
-    pub start: DateTime<Utc>,
-    pub stop: Option<DateTime<Utc>>,
+    pub start: Timestamp,
+    pub stop: Option<Timestamp>,
     pub duration: i64,
     pub billable: bool,
     pub workspace_id: i64,
@@ -95,8 +95,8 @@ pub struct Project {
     pub client: Option<Client>,
     pub is_private: bool,
     pub active: bool,
-    pub at: DateTime<Utc>,
-    pub created_at: DateTime<Utc>,
+    pub at: Timestamp,
+    pub created_at: Timestamp,
     pub color: String,
     pub billable: Option<bool>,
 }
@@ -251,10 +251,10 @@ impl TimeEntry {
         }
     }
 
-    pub fn get_duration(&self) -> Duration {
+    fn get_duration(&self) -> SignedDuration {
         match self.stop {
-            Some(_) => Duration::seconds(self.duration),
-            None => Utc::now().signed_duration_since(self.start),
+            Some(_) => SignedDuration::from_secs(self.duration),
+            None => Timestamp::now() - self.start,
         }
     }
 
@@ -262,9 +262,9 @@ impl TimeEntry {
         let duration = self.get_duration();
         format!(
             "{}:{:02}:{:02}",
-            duration.num_hours(),
-            duration.num_minutes() % 60,
-            duration.num_seconds() % 60
+            duration.as_hours(),
+            duration.as_mins() % 60,
+            duration.as_secs() % 60
         )
     }
 
@@ -272,20 +272,20 @@ impl TimeEntry {
         self.duration.is_negative()
     }
 
-    pub fn as_running_time_entry(&self, start: DateTime<Utc>) -> TimeEntry {
+    pub fn as_running_time_entry(&self, start: Timestamp) -> TimeEntry {
         TimeEntry {
             start,
             stop: None,
-            duration: -start.timestamp(),
+            duration: -start.as_second(),
             created_with: Some(constants::CLIENT_NAME.to_string()),
             ..self.clone()
         }
     }
 
-    pub fn as_stopped_time_entry(&self, stop: DateTime<Utc>) -> TimeEntry {
+    pub fn as_stopped_time_entry(&self, stop: Timestamp) -> TimeEntry {
         TimeEntry {
             stop: Some(stop),
-            duration: (stop - self.start).num_seconds(),
+            duration: (stop - self.start).as_secs(),
             ..self.clone()
         }
     }
@@ -301,13 +301,13 @@ impl TimeEntry {
 
 impl Default for TimeEntry {
     fn default() -> Self {
-        let start = Utc::now();
+        let start = Timestamp::now();
         Self {
             id: -1,
             created_with: Some(constants::CLIENT_NAME.to_string()),
             billable: false,
             description: "".to_string(),
-            duration: -start.timestamp(),
+            duration: -start.as_second(),
             project: None,
             start,
             stop: None,
@@ -371,8 +371,8 @@ impl Default for Project {
             client: None,
             is_private: false,
             active: true,
-            at: Utc::now(),
-            created_at: Utc::now(),
+            at: Timestamp::now(),
+            created_at: Timestamp::now(),
             color: "0".to_string(),
             billable: None,
         }
@@ -497,10 +497,35 @@ impl Parcel for TimeEntry {
             }
         }
         entry.duration = match entry.stop {
-            Some(stop) => (stop - entry.start).num_seconds(),
-            None => -entry.start.timestamp(),
+            Some(stop) => (stop - entry.start).as_secs(),
+            None => -entry.start.as_second(),
         };
         Ok(entry)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn timer_uses_utc_instants_and_whole_seconds() {
+        let start = "1970-01-01T01:00:10.125+01:00".parse().unwrap();
+        let running = TimeEntry::default().as_running_time_entry(start);
+        assert_eq!(running.duration, -10);
+        let json = serde_json::to_value(&running).unwrap();
+        assert_eq!(json["start"], "1970-01-01T00:00:10.125Z");
+        assert!(json["stop"].is_null());
+
+        let stopped = running.as_stopped_time_entry("1970-01-02T00:01:12.2Z".parse().unwrap());
+        assert_eq!(stopped.duration, 86462);
+        assert_eq!(stopped.get_duration_hmmss(), "24:01:02");
+        let edited =
+            <TimeEntry as Parcel>::deserialize(Parcel::serialize(&stopped), &running).unwrap();
+        assert_eq!(
+            (edited.start, edited.stop, edited.duration),
+            (start, stopped.stop, stopped.duration)
+        );
     }
 }
 

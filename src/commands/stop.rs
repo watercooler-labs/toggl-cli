@@ -1,8 +1,8 @@
 use crate::api;
 use crate::models;
 use api::client::ApiClient;
-use chrono::Utc;
 use colored::Colorize;
+use jiff::Timestamp;
 use models::{ResultWithDefaultError, TimeEntry};
 
 pub struct StopCommand;
@@ -32,7 +32,7 @@ impl StopCommand {
                 Ok(None)
             }
             Some(running_time_entry) => {
-                let stop_time = Utc::now();
+                let stop_time = Timestamp::now();
                 let stopped_time_entry = running_time_entry.as_stopped_time_entry(stop_time);
                 api_client
                     .update_time_entry(stopped_time_entry.clone())

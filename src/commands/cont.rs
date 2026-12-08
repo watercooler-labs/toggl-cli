@@ -2,8 +2,8 @@ use crate::api::client::ApiClient;
 use crate::commands::stop::{StopCommand, StopCommandOrigin};
 use crate::models::{ResultWithDefaultError, TimeEntry};
 use crate::picker::{ItemPicker, PickableItem};
-use chrono::Utc;
 use colored::Colorize;
+use jiff::Timestamp;
 
 pub struct ContinueCommand;
 
@@ -47,7 +47,7 @@ impl ContinueCommand {
             Some(time_entry) => {
                 // Resolve a candidate (and allow cancellation) before stopping anything.
                 StopCommand::execute(&api_client, StopCommandOrigin::ContinueCommand).await?;
-                let mut continued_entry = time_entry.as_running_time_entry(Utc::now());
+                let mut continued_entry = time_entry.as_running_time_entry(Timestamp::now());
                 continued_entry.id = api_client
                     .create_time_entry(continued_entry.clone())
                     .await?;
@@ -82,7 +82,7 @@ mod tests {
         };
         let stopped = TimeEntry {
             id: 2,
-            ..TimeEntry::default().as_stopped_time_entry(Utc::now())
+            ..TimeEntry::default().as_stopped_time_entry(Timestamp::now())
         };
         for entries in [
             vec![running.clone(), stopped.clone()],
@@ -123,7 +123,7 @@ mod tests {
                     id: 2,
                     description: "resume me".into(),
                     duration: 60,
-                    stop: Some(Utc::now()),
+                    stop: Some(Timestamp::now()),
                     ..TimeEntry::default()
                 },
             ];
