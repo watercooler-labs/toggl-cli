@@ -50,7 +50,7 @@ rustc --version                         # 1.100.0
 cargo fmt --all -- --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked --all-targets
-cargo audit --deny yanked
+cargo audit --deny warnings
 rustfmt --edition 2021 --check pkg/autodoc.rs
 rustc --edition=2021 --test pkg/autodoc.rs -o target/autodoc-tests
 target/autodoc-tests
@@ -65,8 +65,7 @@ Python tooling requires Python 3.11+. Workflow syntax is checked by
 
 The normal test suite uses mock keyrings and loopback HTTP servers. It must not
 require secrets, a logged-in Toggl account, or an unlocked desktop keyring.
-Informational dependency warnings are tracked in `SECURITY.md`; no vulnerability
-advisories or yanked packages are allowed without a new explicit assessment.
+The lockfile must pass the RustSec audit without warnings; see `SECURITY.md`.
 
 ## Create and inspect the draft
 
