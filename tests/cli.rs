@@ -69,10 +69,46 @@ mod isolated_config {
                 .current_dir(&self.root)
                 .env("HOME", &self.root)
                 .env("XDG_CONFIG_HOME", self.root.join(".config"))
+                .env("XDG_CACHE_HOME", self.root.join(".cache"))
                 .env_remove("TOGGL_PROFILE")
                 .env("TOGGL_API_TOKEN", "dummy-test-token");
             command
         }
+    }
+
+    #[test]
+    fn conflicting_cache_flags_are_rejected_across_command_levels() {
+        let sandbox = Sandbox::new("invalid = [");
+        for args in [
+            vec!["--refresh", "current", "--no-cache"],
+            vec!["--no-cache", "list", "project", "--refresh"],
+        ] {
+            let output = sandbox.command().args(args).output().unwrap();
+            assert!(!output.status.success());
+            assert!(output.stdout.is_empty());
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(
+                stderr.contains("--refresh") && stderr.contains("--no-cache"),
+                "{stderr}"
+            );
+        }
+    }
+
+    #[test]
+    fn cache_clear_uses_selected_credentials_without_network_access() {
+        let sandbox = Sandbox::new("");
+        let output = sandbox
+            .command()
+            .args(["--proxy", "http://127.0.0.1:1", "cache", "clear"])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(String::from_utf8_lossy(&output.stdout).contains("Metadata cache cleared"));
+        assert!(output.stderr.is_empty());
     }
 
     #[test]

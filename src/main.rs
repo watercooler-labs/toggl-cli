@@ -73,6 +73,13 @@ async fn main() -> ResultWithDefaultError<()> {
 }
 
 async fn execute_subcommand(args: CommandLineArguments) -> ResultWithDefaultError<()> {
+    // Clap checks conflicts within a command level, but global flags can be split
+    // across levels. Reject that combination before reading credentials or writing.
+    if args.refresh && args.no_cache {
+        return Err(Box::new(std::io::Error::other(
+            "--refresh cannot be combined with --no-cache",
+        )));
+    }
     let command = args.cmd;
     let picker = picker::get_picker(args.fzf);
     if let Some(directory) = args.directory {
