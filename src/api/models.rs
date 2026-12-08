@@ -166,10 +166,18 @@ impl From<TimeEntry> for NetworkTimeEntry {
     }
 }
 
-/// Invocation-local metadata only. Bootstrap history and credentials are deliberately ignored.
+/// Only these whitelisted profile fields may reach the metadata cache.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct UserProfile {
+    pub default_workspace_id: i64,
+    pub email: String,
+}
+
+/// Metadata only. Bootstrap history and credentials are deliberately ignored.
 #[derive(Deserialize)]
 pub struct NetworkTimerContext {
     pub default_workspace_id: i64,
+    pub email: Option<String>,
     pub projects: Option<Vec<NetworkProject>>,
     pub tasks: Option<Vec<NetworkTask>>,
     pub clients: Option<Vec<NetworkClient>>,

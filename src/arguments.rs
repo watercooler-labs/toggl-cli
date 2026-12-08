@@ -29,10 +29,27 @@ pub struct CommandLineArguments {
     /// Profile name for API token (e.g. 'work', 'personal')
     #[arg(long, global = true)]
     pub profile: Option<String>,
+
+    /// Refresh metadata once per resource during this invocation
+    #[arg(long, global = true, conflicts_with = "no_cache")]
+    pub refresh: bool,
+
+    /// Bypass metadata cache reads and fills (writes still invalidate old data)
+    #[arg(long, global = true)]
+    pub no_cache: bool,
+
+    /// Maximum metadata age in seconds; expires up to 20% earlier; 0 disables caching
+    #[arg(long, global = true, default_value_t = crate::api::cache::DEFAULT_TTL_SECS)]
+    pub cache_ttl: u64,
 }
 
 #[derive(Debug, Subcommand)]
 pub enum Command {
+    /// Manage metadata cached for the selected account
+    Cache {
+        #[command(subcommand)]
+        command: CacheCommand,
+    },
     Current,
     List {
         #[arg(short, long)]
@@ -179,6 +196,12 @@ pub enum Command {
         #[arg(short, long, value_enum, default_value = "bash", ignore_case = true)]
         shell: Shell,
     },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum CacheCommand {
+    /// Clear metadata for the selected account without contacting Toggl
+    Clear,
 }
 
 #[derive(Debug, Subcommand)]

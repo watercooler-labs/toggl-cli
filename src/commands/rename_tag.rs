@@ -10,8 +10,8 @@ impl RenameTagCommand {
         old_name: String,
         new_name: String,
     ) -> ResultWithDefaultError<()> {
-        let workspace_id = api_client.get_user().await?.default_workspace_id;
-        let tags = api_client.get_tags(workspace_id).await?;
+        let workspace_id = api_client.get_user_profile().await?.default_workspace_id;
+        let tags = api_client.get_tags_fresh(workspace_id).await?;
 
         let tag = tags.into_iter().find(|t| t.name == old_name);
 

@@ -7,7 +7,7 @@ pub(super) async fn find_unique_project(
     name: &str,
 ) -> ResultWithDefaultError<Option<NetworkProject>> {
     let mut matches = api
-        .get_projects()
+        .get_projects_fresh()
         .await?
         .into_iter()
         .filter(|project| project.name == name);

@@ -31,6 +31,7 @@ colors-transform = "0.2.11"
 
 # Storage
 keyring-core = "1.1.0"
+sha2 = "0.10.9"
 
 # Config
 directories = "6.0.0"
@@ -41,7 +42,7 @@ toml = "1.2.3"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.157"
 reqwest = { version = "0.13.5", default-features = false, features = ["native-tls", "http2", "system-proxy", "charset", "json", "query"] }
-tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "sync", "time"] }
 base64 = "0.23.1"
 async-trait = "0.1.92"
 

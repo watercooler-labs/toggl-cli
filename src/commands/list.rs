@@ -72,7 +72,7 @@ impl ListCommand {
     ) -> ResultWithDefaultError<()> {
         let limit = count.unwrap_or(usize::MAX);
         if let Some(Entity::Tag { json }) = entity {
-            let user = api_client.get_user().await?;
+            let user = api_client.get_user_profile().await?;
             let tags = api_client.get_tags(user.default_workspace_id).await?;
             let tags = tags.iter().take(limit).collect::<Vec<_>>();
             return write_items(writer, &tags, json_flag || json);

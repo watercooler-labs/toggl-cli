@@ -1,3 +1,4 @@
+use crate::api::cache::CacheOptions;
 use crate::api::client::{ApiClient, V9ApiClient};
 use crate::credentials;
 use crate::credentials::DEFAULT_PROFILE;
@@ -20,6 +21,7 @@ impl ProfilesListCommand {
         active_profile: Option<&str>,
         json_flag: bool,
         proxy: Option<String>,
+        cache_options: CacheOptions,
     ) -> ResultWithDefaultError<()> {
         // The `default` profile may exist in the keyring without being
         // registered in profiles.json (e.g. auth done before profiles
@@ -40,9 +42,13 @@ impl ProfilesListCommand {
             let client = credentials::get_storage(Some(&profile_name))
                 .ok()
                 .and_then(|storage| storage.read().ok())
-                .and_then(|creds| V9ApiClient::from_credentials(creds, proxy.clone()).ok());
+                .and_then(|creds| {
+                    V9ApiClient::with_cache_options(creds, proxy.clone(), cache_options).ok()
+                });
             let handle = client.map(|client| {
-                tokio::spawn(async move { client.get_user().await.ok().map(|user| user.email) })
+                tokio::spawn(
+                    async move { client.get_user_profile().await.ok().map(|user| user.email) },
+                )
             });
             handles.push((profile_name, handle));
         }

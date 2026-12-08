@@ -20,6 +20,7 @@ use reqwest::{header, RequestBuilder};
 use serde::{de, Serialize};
 use serde_json::Value;
 
+use super::cache::{CacheOptions, MetadataCache};
 use super::models::NetworkClient;
 use super::models::NetworkCreateProject;
 use super::models::NetworkCreateTag;
@@ -32,12 +33,19 @@ use super::models::NetworkTimeEntry;
 use super::models::NetworkTimeEntryWithOwner;
 use super::models::NetworkUpdateTimeEntry;
 use super::models::NetworkWorkspace;
+use super::models::UserProfile;
 use super::models::{NetworkTimerContext, TimerContext};
 
 #[cfg_attr(test, automock)]
 #[async_trait]
 pub trait ApiClient {
+    /// Authentication always bypasses the metadata cache.
     async fn get_user(&self) -> ResultWithDefaultError<User>;
+    async fn get_user_profile(&self) -> ResultWithDefaultError<UserProfile>;
+    async fn get_projects_fresh(&self) -> ResultWithDefaultError<Vec<NetworkProject>>;
+    async fn get_tags_fresh(&self, workspace_id: i64) -> ResultWithDefaultError<Vec<Tag>>;
+    /// Refresh only metadata actually served from an older cache snapshot.
+    async fn refresh_timer_context(&self) -> ResultWithDefaultError<Option<TimerContext>>;
 
     /// Issues a raw request against the API and returns the JSON response,
     /// without mapping it into domain models. Used for debugging.
@@ -133,6 +141,7 @@ pub trait ApiClient {
 pub struct V9ApiClient {
     http_client: Client,
     base_url: String,
+    cache: MetadataCache,
 }
 
 impl V9ApiClient {
@@ -154,7 +163,7 @@ impl V9ApiClient {
 
     async fn get_workspaces(&self) -> ResultWithDefaultError<Vec<NetworkWorkspace>> {
         let url = format!("{}/me/workspaces", self.base_url);
-        self.get::<Vec<NetworkWorkspace>>(url).await
+        self.cached_get("workspaces", url, false).await
     }
 
     async fn get_workspace_tags(
@@ -162,13 +171,23 @@ impl V9ApiClient {
         workspace_id: i64,
     ) -> ResultWithDefaultError<Vec<NetworkTag>> {
         let url = format!("{}/workspaces/{}/tags", self.base_url, workspace_id);
-        self.get::<Vec<NetworkTag>>(url).await
+        self.cached_get(&format!("tags:{workspace_id}"), url, false)
+            .await
     }
 
     pub fn from_credentials(
         credentials: credentials::Credentials,
         proxy: Option<String>,
     ) -> ResultWithDefaultError<V9ApiClient> {
+        Self::with_cache_options(credentials, proxy, CacheOptions::default())
+    }
+
+    pub fn with_cache_options(
+        credentials: credentials::Credentials,
+        proxy: Option<String>,
+        options: CacheOptions,
+    ) -> ResultWithDefaultError<V9ApiClient> {
+        let cache = MetadataCache::new(BASE_URL, &credentials.api_token, options);
         let auth_string = credentials.api_token + ":api_token";
         let header_content =
             "Basic ".to_string() + general_purpose::STANDARD.encode(auth_string).as_str();
@@ -196,9 +215,35 @@ impl V9ApiClient {
         .map_err(|err| Box::new(err) as Box<dyn std::error::Error + Send>)?;
         let api_client = Self {
             http_client,
-            base_url: "https://track.toggl.com/api/v9".to_string(),
+            base_url: BASE_URL.to_string(),
+            cache,
         };
         Ok(api_client)
+    }
+
+    pub async fn clear_cache(&self) -> ResultWithDefaultError<()> {
+        self.cache.clear().await.map_err(|e| Box::new(e) as _)
+    }
+
+    async fn cached_get<T: de::DeserializeOwned + Serialize>(
+        &self,
+        key: &str,
+        url: String,
+        fresh: bool,
+    ) -> ResultWithDefaultError<T> {
+        if !self.cache.enabled() {
+            return self.get(url).await;
+        }
+        let mut cache = self.cache.lock().await;
+        if !fresh {
+            if let Some(value) = cache.get(key) {
+                return Ok(value);
+            }
+        }
+        let value: T = self.get(url).await?;
+        cache.put(key, &value);
+        cache.persist();
+        Ok(value)
     }
 
     async fn get<T: de::DeserializeOwned>(&self, url: String) -> ResultWithDefaultError<T> {
@@ -219,6 +264,23 @@ impl V9ApiClient {
                 )))
             },
         )?;
+        let mutating = !matches!(
+            method,
+            reqwest::Method::GET | reqwest::Method::HEAD | reqwest::Method::OPTIONS
+        );
+        let mut cache = if mutating {
+            Some(self.cache.lock().await)
+        } else {
+            None
+        };
+        if let Some(cache) = &mut cache {
+            // Raw requests can change arbitrary resources, including through absolute URLs.
+            // Reports POSTs are queries, not mutations.
+            if !url.contains("/reports/api/") {
+                cache.invalidate_all();
+                cache.persist();
+            }
+        }
         let request = self.http_client.request(method, url);
         let request = match body {
             Some(body) => request.json(&body),
@@ -273,7 +335,11 @@ impl V9ApiClient {
         url: String,
         body: &Body,
     ) -> ResultWithDefaultError<T> {
-        V9ApiClient::send::<T>(self.http_client.put(url).json(body)).await
+        self.mutate(self.http_client.put(&url).json(body), &url)
+            .await?
+            .json::<T>()
+            .await
+            .map_err(|_| Box::new(ApiError::Deserialization) as _)
     }
 
     async fn post<T: de::DeserializeOwned, Body: Serialize>(
@@ -281,7 +347,33 @@ impl V9ApiClient {
         url: String,
         body: &Body,
     ) -> ResultWithDefaultError<T> {
-        V9ApiClient::send::<T>(self.http_client.post(url).json(body)).await
+        self.mutate(self.http_client.post(&url).json(body), &url)
+            .await?
+            .json::<T>()
+            .await
+            .map_err(|_| Box::new(ApiError::Deserialization) as _)
+    }
+
+    async fn mutate(
+        &self,
+        request: RequestBuilder,
+        url: &str,
+    ) -> ResultWithDefaultError<reqwest::Response> {
+        let mut cache = self.cache.lock().await;
+        let path = reqwest::Url::parse(url)
+            .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?;
+        let parts = path.path().split('/').collect::<Vec<_>>();
+        if parts.contains(&"projects") {
+            cache.invalidate(&["projects", "tasks"]);
+        } else if parts.contains(&"tags") || parts.contains(&"time_entries") {
+            cache.invalidate_tags();
+        } else {
+            cache.invalidate_all();
+        }
+        // Invalidate even on ambiguous failures. Hold the lock through the mutation so an
+        // older in-flight refresh cannot repopulate the cache after the write.
+        cache.persist();
+        Self::checked_response(request).await
     }
 
     async fn checked_response(
@@ -320,7 +412,7 @@ impl V9ApiClient {
     }
 
     async fn delete(&self, url: String) -> ResultWithDefaultError<()> {
-        Self::checked_response(self.http_client.delete(url)).await?;
+        self.mutate(self.http_client.delete(&url), &url).await?;
         Ok(())
     }
 }
@@ -329,22 +421,61 @@ impl V9ApiClient {
 impl ApiClient for V9ApiClient {
     async fn get_projects(&self) -> ResultWithDefaultError<Vec<NetworkProject>> {
         let url = format!("{}/me/projects", self.base_url);
-        self.get::<Vec<NetworkProject>>(url).await
+        self.cached_get("projects", url, false).await
     }
 
     async fn get_clients(&self) -> ResultWithDefaultError<Vec<NetworkClient>> {
         let url = format!("{}/me/clients", self.base_url);
-        self.get::<Vec<NetworkClient>>(url).await
+        self.cached_get("clients", url, false).await
     }
 
     async fn get_tasks(&self) -> ResultWithDefaultError<Vec<NetworkTask>> {
         let url = format!("{}/me/tasks", self.base_url);
-        self.get::<Vec<NetworkTask>>(url).await
+        self.cached_get("tasks", url, false).await
     }
 
     async fn get_user(&self) -> ResultWithDefaultError<User> {
-        let url = format!("{}/me", self.base_url);
-        return self.get::<User>(url).await;
+        self.get(format!("{}/me", self.base_url)).await
+    }
+
+    async fn get_user_profile(&self) -> ResultWithDefaultError<UserProfile> {
+        self.cached_get("profile", format!("{}/me", self.base_url), false)
+            .await
+    }
+
+    async fn get_projects_fresh(&self) -> ResultWithDefaultError<Vec<NetworkProject>> {
+        self.cached_get("projects", format!("{}/me/projects", self.base_url), true)
+            .await
+    }
+
+    async fn get_tags_fresh(&self, workspace_id: i64) -> ResultWithDefaultError<Vec<Tag>> {
+        self.cached_get(
+            &format!("tags:{workspace_id}"),
+            format!("{}/workspaces/{workspace_id}/tags", self.base_url),
+            true,
+        )
+        .await
+    }
+
+    async fn refresh_timer_context(&self) -> ResultWithDefaultError<Option<TimerContext>> {
+        if !self.cache.enabled() {
+            return Ok(None);
+        }
+        {
+            let mut cache = self.cache.lock().await;
+            if !cache.has_cached_reads() {
+                return Ok(None);
+            }
+            cache.invalidate(&[
+                "projects",
+                "tasks",
+                "clients",
+                "workspaces",
+                "default-workspace",
+            ]);
+            cache.persist();
+        }
+        self.get_timer_context().await.map(Some)
     }
 
     async fn send_raw(
@@ -357,13 +488,60 @@ impl ApiClient for V9ApiClient {
     }
 
     async fn get_timer_context(&self) -> ResultWithDefaultError<TimerContext> {
-        let url = format!("{}/me", self.base_url);
+        if !self.cache.enabled() {
+            let context: NetworkTimerContext = self
+                .get(format!("{}/me?with_related_data=true", self.base_url))
+                .await?;
+            return Ok(context.into());
+        }
+        let mut cache = self.cache.lock().await;
+        if let (
+            Some(default_workspace_id),
+            Some(projects),
+            Some(tasks),
+            Some(clients),
+            Some(workspaces),
+        ) = (
+            cache.get("default-workspace"),
+            cache.get("projects"),
+            cache.get("tasks"),
+            cache.get("clients"),
+            cache.get("workspaces"),
+        ) {
+            return Ok(NetworkTimerContext {
+                default_workspace_id,
+                email: None,
+                projects: Some(projects),
+                tasks: Some(tasks),
+                clients: Some(clients),
+                workspaces: Some(workspaces),
+            }
+            .into());
+        }
         let context: NetworkTimerContext = Self::send(
             self.http_client
-                .get(url)
+                .get(format!("{}/me", self.base_url))
                 .query(&[("with_related_data", "true")]),
         )
         .await?;
+        cache.put("default-workspace", &context.default_workspace_id);
+        cache.put("projects", &context.projects.as_deref().unwrap_or_default());
+        cache.put("tasks", &context.tasks.as_deref().unwrap_or_default());
+        cache.put("clients", &context.clients.as_deref().unwrap_or_default());
+        cache.put(
+            "workspaces",
+            &context.workspaces.as_deref().unwrap_or_default(),
+        );
+        if let Some(email) = &context.email {
+            cache.put(
+                "profile",
+                &UserProfile {
+                    default_workspace_id: context.default_workspace_id,
+                    email: email.clone(),
+                },
+            );
+        }
+        cache.persist();
         Ok(context.into())
     }
 
@@ -373,7 +551,19 @@ impl ApiClient for V9ApiClient {
         entry: &NetworkTimeEntry,
     ) -> ResultWithDefaultError<TimerContext> {
         if entry.project_id.is_some() || entry.task_id.is_some() {
-            self.get_timer_context().await
+            let mut context = self.get_timer_context().await?;
+            if entry
+                .project_id
+                .is_some_and(|id| !context.projects.contains_key(&id))
+                || entry
+                    .task_id
+                    .is_some_and(|id| !context.tasks.contains_key(&id))
+            {
+                if let Some(refreshed) = self.refresh_timer_context().await? {
+                    context = refreshed;
+                }
+            }
+            Ok(context)
         } else {
             Ok(TimerContext {
                 default_workspace_id: entry.workspace_id,
@@ -777,6 +967,7 @@ impl ApiClient for V9ApiClient {
 #[cfg(test)]
 mod http_tests;
 
+pub const BASE_URL: &str = "https://track.toggl.com/api/v9";
 const ALLOWED_RAW_HOSTS: &[&str] = &["api.track.toggl.com"];
 const RAW_REQUEST_TIMEOUT_SECS: u64 = 30;
 

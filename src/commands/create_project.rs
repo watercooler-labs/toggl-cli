@@ -10,7 +10,7 @@ impl CreateProjectCommand {
         name: String,
         color: String,
     ) -> ResultWithDefaultError<()> {
-        let workspace_id = api_client.get_user().await?.default_workspace_id;
+        let workspace_id = api_client.get_user_profile().await?.default_workspace_id;
         match api_client.create_project(workspace_id, name, color).await {
             Err(error) => return Err(error),
             Ok(project) => println!("{}\n{}", "Project created successfully".green(), project),

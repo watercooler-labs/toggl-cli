@@ -195,6 +195,7 @@ async fn explicit_id_fetch_network_failure_propagates() {
     let client = || V9ApiClient {
         http_client: Client::builder().no_proxy().build().unwrap(),
         base_url: base_url.clone(),
+        cache: MetadataCache::disabled(),
     };
     assert!(edit(client(), description()).await.is_err());
     assert!(DeleteCommand::execute(client(), 42).await.is_err());

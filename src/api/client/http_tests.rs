@@ -76,6 +76,7 @@ impl Server {
                 .build()
                 .unwrap(),
             base_url: self.url.clone(),
+            cache: MetadataCache::disabled(),
         }
     }
 
@@ -250,4 +251,5 @@ mod listings;
 
 mod entries;
 
+mod caching;
 mod project_mutations;
