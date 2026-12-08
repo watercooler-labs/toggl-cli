@@ -196,6 +196,7 @@ async fn explicit_id_fetch_network_failure_propagates() {
         http_client: Client::builder().no_proxy().build().unwrap(),
         base_url: base_url.clone(),
         cache: MetadataCache::disabled(),
+        gate: RequestGate::disabled(),
     };
     assert!(edit(client(), description()).await.is_err());
     assert!(DeleteCommand::execute(client(), 42).await.is_err());

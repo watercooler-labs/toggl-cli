@@ -45,6 +45,7 @@ reqwest = { version = "0.13.5", default-features = false, features = ["native-tl
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "sync", "time"] }
 base64 = "0.23.1"
 async-trait = "0.1.92"
+httpdate = "1.0.3"
 
 # Models
 jiff = { version = "1.1.0", default-features = false, features = ["std", "serde"] }

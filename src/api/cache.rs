@@ -124,6 +124,12 @@ impl MetadataCache {
         )
     }
 
+    pub fn request_state_directory(&self) -> Option<PathBuf> {
+        self.directory
+            .as_ref()
+            .map(|directory| directory.join("requests"))
+    }
+
     pub fn enabled(&self) -> bool {
         self.options.mode != CacheMode::Disabled && !self.options.ttl.is_zero()
     }
@@ -294,7 +300,7 @@ fn now() -> u64 {
         .as_secs()
 }
 
-fn open_lock(directory: &Path) -> io::Result<File> {
+pub(super) fn open_lock(directory: &Path) -> io::Result<File> {
     let mut builder = fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]

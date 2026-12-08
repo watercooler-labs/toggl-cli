@@ -22,6 +22,17 @@ impl Server {
         count: usize,
         respond: impl Fn(&str) -> (u16, B) + Send + 'static,
     ) -> Self {
+        Self::start_with_headers(count, move |request| {
+            let (status, body) = respond(request);
+            (status, body, String::new())
+        })
+        .await
+    }
+
+    async fn start_with_headers<B: AsRef<str> + Send>(
+        count: usize,
+        respond: impl Fn(&str) -> (u16, B, String) + Send + 'static,
+    ) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let (shutdown, mut stopped) = tokio::sync::oneshot::channel();
@@ -52,9 +63,9 @@ impl Server {
                     assert_ne!(socket.read_buf(&mut bytes).await.unwrap(), 0);
                 }
                 let request = String::from_utf8(bytes).unwrap();
-                let (status, body) = respond(&request);
+                let (status, body, headers) = respond(&request);
                 let body = body.as_ref();
-                let response = format!("HTTP/1.1 {status} Test\r\nContent-Length: {}\r\nConnection: close\r\nContent-Type: application/json\r\n\r\n{body}", body.len());
+                let response = format!("HTTP/1.1 {status} Test\r\nContent-Length: {}\r\nConnection: close\r\nContent-Type: application/json\r\n{headers}\r\n{body}", body.len());
                 socket.write_all(response.as_bytes()).await.unwrap();
                 requests.push(request);
             }
@@ -77,6 +88,7 @@ impl Server {
                 .unwrap(),
             base_url: self.url.clone(),
             cache: MetadataCache::disabled(),
+            gate: RequestGate::disabled(),
         }
     }
 
@@ -253,3 +265,4 @@ mod entries;
 
 mod caching;
 mod project_mutations;
+mod quotas;

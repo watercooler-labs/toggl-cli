@@ -35,6 +35,7 @@ use super::models::NetworkUpdateTimeEntry;
 use super::models::NetworkWorkspace;
 use super::models::UserProfile;
 use super::models::{NetworkTimerContext, TimerContext};
+use super::transport::{HttpError, RequestGate};
 
 #[cfg_attr(test, automock)]
 #[async_trait]
@@ -141,6 +142,7 @@ pub struct V9ApiClient {
     http_client: Client,
     base_url: String,
     cache: MetadataCache,
+    gate: RequestGate,
 }
 
 impl V9ApiClient {
@@ -157,7 +159,7 @@ impl V9ApiClient {
         if let Some(until) = until {
             params.push(("end_date", until));
         }
-        Self::send(self.http_client.get(url).query(&params)).await
+        self.send(self.http_client.get(url).query(&params)).await
     }
 
     async fn get_workspaces(&self) -> ResultWithDefaultError<Vec<NetworkWorkspace>> {
@@ -215,6 +217,7 @@ impl V9ApiClient {
         let api_client = Self {
             http_client,
             base_url: BASE_URL.to_string(),
+            gate: RequestGate::new(cache.request_state_directory()),
             cache,
         };
         Ok(api_client)
@@ -246,7 +249,7 @@ impl V9ApiClient {
     }
 
     async fn get<T: de::DeserializeOwned>(&self, url: String) -> ResultWithDefaultError<T> {
-        V9ApiClient::send::<T>(self.http_client.get(url)).await
+        self.send::<T>(self.http_client.get(url)).await
     }
 
     async fn send_raw_request(
@@ -288,19 +291,15 @@ impl V9ApiClient {
             Some(body) => request.json(&body),
             None => request,
         };
-        let response = match request
-            .timeout(std::time::Duration::from_secs(RAW_REQUEST_TIMEOUT_SECS))
-            .send()
-            .await
-        {
-            Ok(response) => response,
-            Err(error) => {
-                return Err(Box::new(std::io::Error::other(format!(
-                    "request failed: {error}"
-                ))))
-            }
-        };
+        let response = self
+            .gate
+            .send(
+                &self.http_client,
+                request.timeout(std::time::Duration::from_secs(RAW_REQUEST_TIMEOUT_SECS)),
+            )
+            .await?;
         let status = response.status();
+        let headers = response.headers().clone();
         let text = match response.text().await {
             Ok(text) => text,
             Err(error) => {
@@ -309,19 +308,11 @@ impl V9ApiClient {
                 ))))
             }
         };
-        if text.trim().is_empty() {
-            if status.is_success() {
-                return Ok(None);
-            }
-            return Err(Box::new(std::io::Error::other(format!(
-                "HTTP {status} with an empty response body"
-            ))));
-        }
         if !status.is_success() {
-            return Err(Box::new(std::io::Error::other(format!(
-                "HTTP {status}: {}",
-                text.chars().take(512).collect::<String>()
-            ))));
+            return Err(Box::new(HttpError::new(status, &headers, &text)));
+        }
+        if text.trim().is_empty() {
+            return Ok(None);
         }
         match serde_json::from_str::<Value>(&text) {
             Ok(value) => Ok(Some(value)),
@@ -375,16 +366,14 @@ impl V9ApiClient {
         // Invalidate even on ambiguous failures. Hold the lock through the mutation so an
         // older in-flight refresh cannot repopulate the cache after the write.
         cache.persist();
-        Self::checked_response(request).await
+        self.checked_response(request).await
     }
 
     async fn checked_response(
+        &self,
         request: RequestBuilder,
     ) -> ResultWithDefaultError<reqwest::Response> {
-        let response = request
-            .send()
-            .await
-            .map_err(|_| Box::new(ApiError::Network) as Box<dyn std::error::Error + Send>)?;
+        let response = self.gate.send(&self.http_client, request).await?;
         Self::check_response_status(response).await
     }
 
@@ -393,20 +382,21 @@ impl V9ApiClient {
     ) -> ResultWithDefaultError<reqwest::Response> {
         let status = response.status();
         if !status.is_success() {
+            let headers = response.headers().clone();
             let body = response
                 .text()
                 .await
                 .map_err(|err| Box::new(err) as Box<dyn std::error::Error + Send>)?;
-            return Err(Box::new(std::io::Error::other(format!(
-                "HTTP {status}: {}",
-                body.chars().take(512).collect::<String>()
-            ))));
+            return Err(Box::new(HttpError::new(status, &headers, &body)));
         }
         Ok(response)
     }
 
-    async fn send<T: de::DeserializeOwned>(request: RequestBuilder) -> ResultWithDefaultError<T> {
-        Self::checked_response(request)
+    async fn send<T: de::DeserializeOwned>(
+        &self,
+        request: RequestBuilder,
+    ) -> ResultWithDefaultError<T> {
+        self.checked_response(request)
             .await?
             .json::<T>()
             .await
@@ -520,12 +510,13 @@ impl ApiClient for V9ApiClient {
             }
             .into());
         }
-        let context: NetworkTimerContext = Self::send(
-            self.http_client
-                .get(format!("{}/me", self.base_url))
-                .query(&[("with_related_data", "true")]),
-        )
-        .await?;
+        let context: NetworkTimerContext = self
+            .send(
+                self.http_client
+                    .get(format!("{}/me", self.base_url))
+                    .query(&[("with_related_data", "true")]),
+            )
+            .await?;
         cache.put("default-workspace", &context.default_workspace_id);
         cache.put("projects", &context.projects.as_deref().unwrap_or_default());
         cache.put("tasks", &context.tasks.as_deref().unwrap_or_default());
@@ -579,11 +570,13 @@ impl ApiClient for V9ApiClient {
         id: i64,
     ) -> ResultWithDefaultError<Option<NetworkTimeEntryWithOwner>> {
         let response = self
-            .http_client
-            .get(format!("{}/me/time_entries/{id}", self.base_url))
-            .send()
-            .await
-            .map_err(|_| Box::new(ApiError::Network) as Box<dyn std::error::Error + Send>)?;
+            .gate
+            .send(
+                &self.http_client,
+                self.http_client
+                    .get(format!("{}/me/time_entries/{id}", self.base_url)),
+            )
+            .await?;
         if response.status() == reqwest::StatusCode::NOT_FOUND {
             return Ok(None);
         }
@@ -625,7 +618,7 @@ impl ApiClient for V9ApiClient {
             "{}/workspaces/{}/time_entries/{}/stop",
             self.base_url, workspace_id, time_entry_id
         );
-        Self::send(self.http_client.patch(url)).await
+        self.send(self.http_client.patch(url)).await
     }
 
     async fn create_network_time_entry(
