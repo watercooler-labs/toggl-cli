@@ -5,6 +5,16 @@ fn binary() -> Command {
 }
 
 #[test]
+fn subcommands_keep_the_version_flag() {
+    let output = binary().args(["start", "--version"]).output().unwrap();
+    assert!(output.status.success());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap().trim(),
+        concat!("toggl-start ", env!("CARGO_PKG_VERSION"))
+    );
+}
+
+#[test]
 fn profile_examples_parse_without_accessing_credentials() {
     for subcommand in ["auth", "logout"] {
         let output = binary()

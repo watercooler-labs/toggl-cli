@@ -4,7 +4,12 @@ use clap::{Parser, Subcommand};
 use clap_complete::Shell;
 
 #[derive(Debug, Parser)]
-#[command(name = "toggl", version, about = "Toggl command line app.")]
+#[command(
+    name = "toggl",
+    version,
+    propagate_version = true,
+    about = "Toggl command line app."
+)]
 pub struct CommandLineArguments {
     #[command(subcommand)]
     pub cmd: Option<Command>,

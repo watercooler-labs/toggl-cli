@@ -77,7 +77,7 @@ The first command you need to run is `auth` to set up your [Toggl API token](htt
 cargo run auth [API_TOKEN] # or toggl auth [API_TOKEN]
 ```
 
-The API token is stored securely in your Operating System's keychain using the [keyring-core](https://crates.io/crates/keyring-core) and its native credential stores.
+The CLI stores the API token in your operating system's keychain using [keyring-core](https://crates.io/crates/keyring-core) and its native credential stores.
 
 > **Note**: On some linux environments the `keyring` store is not persistent
 > across reboots. We recommend exporting the api token as `TOGGL_API_TOKEN`
@@ -258,6 +258,7 @@ Options:
   -b, --billable
       --profile <PROFILE>  Profile name for API token (e.g. 'work', 'personal')
   -h, --help               Print help
+  -V, --version            Print version
 
 ```
 
