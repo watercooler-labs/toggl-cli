@@ -8,19 +8,21 @@ failing or unverified.
 
 | Artifact | Build / native smoke runner |
 | --- | --- |
-| `aarch64-apple-darwin` | macOS 15 ARM64 |
-| `x86_64-apple-darwin` | macOS 15 Intel |
-| `x86_64-unknown-linux-gnu` | Ubuntu 24.04 x86-64 |
-| `x86_64-pc-windows-msvc` | Windows Server 2025 x86-64, static C runtime |
+| `aarch64-apple-darwin` | `macos-latest` (macOS 26 ARM64) |
+| `x86_64-apple-darwin` | `macos-26-intel` (native Intel; `macos-latest` is ARM64) |
+| `x86_64-unknown-linux-gnu` | `ubuntu-latest` (Ubuntu 26.04 x86-64) |
+| `x86_64-pc-windows-msvc` | `windows-latest` (Windows Server 2025 x86-64), static C runtime |
 
-FreeBSD 15.0 has a source-build/test job, not a prebuilt release artifact.
+FreeBSD 15.1 has a source-build/test job, not a prebuilt release artifact.
 FreeBSD users should use `TOGGL_API_TOKEN`; persistent keyring behavior is not
 promised there. On Linux, the existing kernel-keyring backend may not survive a
 reboot. Do not silently switch backends during a dependency upgrade.
 
-Linux binaries dynamically link system libraries, including OpenSSL, and inherit the build runner's glibc requirements (Ubuntu 24.04 uses glibc 2.39).
-Users of older distributions should build from source. macOS binaries are
-smoke-tested on macOS 15; compatibility with older macOS versions needs a
+Check the runner image in the build log for each release: `-latest` labels move.
+Linux binaries dynamically link system libraries, including OpenSSL, and depend
+on the build runner's glibc (Ubuntu 26.04 ships glibc 2.43). Users of older
+distributions should build from source. macOS binaries are smoke-tested on
+macOS 26; compatibility with older macOS versions needs a
 separate check before being advertised. The Windows target changed from GNU to
 MSVC in 0.6.0; update scripts that construct artifact names.
 

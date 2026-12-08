@@ -20,7 +20,7 @@ concurrency:
 jobs:
   scoop:
     name: Verify release and publish Scoop manifest
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
