@@ -1,8 +1,10 @@
+mod native;
+
 use crate::error;
 use crate::models;
 use async_trait::async_trait;
 use error::StorageError;
-use keyring::Entry;
+use keyring_core::{Entry, Error};
 #[cfg(test)]
 use mockall::automock;
 use models::ResultWithDefaultError;
@@ -40,7 +42,7 @@ impl CredentialsStorage for KeyringStorage {
             .get_password()
             .map(|api_token| Credentials { api_token })
             .map_err(|keyring_err| match keyring_err {
-                keyring::Error::NoEntry => Box::new(StorageError::Read),
+                Error::NoEntry => Box::new(StorageError::Read),
                 _ => Box::new(StorageError::Unknown) as Box<dyn std::error::Error + Send>,
             })
     }
@@ -56,8 +58,8 @@ impl CredentialsStorage for KeyringStorage {
     }
 
     fn clear(&self) -> ResultWithDefaultError<()> {
-        match self.keyring.delete_password() {
-            Err(keyring::Error::NoEntry) => Ok(()),
+        match self.keyring.delete_credential() {
+            Err(Error::NoEntry) => Ok(()),
             Err(keyring_err) => {
                 eprintln!("Error deleting from keyring: {keyring_err}");
                 Err(Box::new(StorageError::Delete))
@@ -92,13 +94,17 @@ impl CredentialsStorage for EnvironmentStorage {
 }
 
 pub fn get_storage(profile: Option<&str>) -> ResultWithDefaultError<Box<dyn CredentialsStorage>> {
-    storage_with(profile, std::env::var("TOGGL_API_TOKEN").ok(), Entry::new)
+    storage_with(
+        profile,
+        std::env::var("TOGGL_API_TOKEN").ok(),
+        native::entry,
+    )
 }
 
 fn storage_with(
     profile: Option<&str>,
     token: Option<String>,
-    entry: impl FnOnce(&str, &str) -> keyring::Result<Entry>,
+    entry: impl FnOnce(&str, &str) -> keyring_core::Result<Entry>,
 ) -> ResultWithDefaultError<Box<dyn CredentialsStorage>> {
     if profile.is_none() {
         if let Some(api_token) = token {
@@ -207,9 +213,8 @@ mod tests {
             let storage = storage_with(profile, token, |service, user| {
                 assert_eq!(service, "togglcli");
                 assert_eq!(user, profile.unwrap_or("default"));
-                Ok(Entry::new_with_credential(Box::<
-                    keyring::mock::MockCredential,
-                >::default()))
+                use keyring_core::api::CredentialStoreApi;
+                keyring_core::mock::Store::new()?.build(service, user, None)
             })
             .unwrap();
             assert!(storage.read().is_err());

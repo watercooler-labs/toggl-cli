@@ -69,7 +69,7 @@ jobs:
       - uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.5.9
         with:
           release: '15.0'
-          prepare: pkg install -y curl git pkgconf openssl
+          prepare: pkg install -y curl git pkgconf openssl dbus
           run: |
             set -eu
             curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs -o /tmp/rustup.sh

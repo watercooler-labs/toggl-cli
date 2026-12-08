@@ -1,11 +1,14 @@
 //! Opt-in native backend smoke test. Never uses the CLI's real service/user pair.
+#[path = "../src/credentials/native.rs"]
+mod native;
+
 #[test]
 #[ignore = "requires an unlocked native keyring session; run explicitly before release"]
 fn native_keyring_round_trip() {
-    struct Cleanup(keyring::Entry);
+    struct Cleanup(keyring_core::Entry);
     impl Drop for Cleanup {
         fn drop(&mut self) {
-            let _ = self.0.delete_password();
+            let _ = self.0.delete_credential();
         }
     }
 
@@ -17,16 +20,17 @@ fn native_keyring_round_trip() {
             .unwrap()
             .as_nanos()
     );
-    let entry = Cleanup(keyring::Entry::new("togglcli-release-smoke", &unique).unwrap());
+    let entry = Cleanup(native::entry("togglcli-release-smoke", &unique).unwrap());
     assert!(matches!(
         entry.0.get_password(),
-        Err(keyring::Error::NoEntry)
+        Err(keyring_core::Error::NoEntry)
     ));
     entry.0.set_password("not-a-real-api-token").unwrap();
-    assert_eq!(entry.0.get_password().unwrap(), "not-a-real-api-token");
-    entry.0.delete_password().unwrap();
+    let reopened = native::entry("togglcli-release-smoke", &unique).unwrap();
+    assert_eq!(reopened.get_password().unwrap(), "not-a-real-api-token");
+    reopened.delete_credential().unwrap();
     assert!(matches!(
         entry.0.get_password(),
-        Err(keyring::Error::NoEntry)
+        Err(keyring_core::Error::NoEntry)
     ));
 }

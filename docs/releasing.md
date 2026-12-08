@@ -109,8 +109,9 @@ A green cross-compile is not a native runtime check.
   `cargo test --locked --test keyring -- --ignored --test-threads=1`.
   It uses a unique `togglcli-release-smoke` identity and a dummy value, never
   existing tokens, and cleans up its own credential.
-- [ ] In a disposable OS account/VM, authenticate a **test Toggl account** using
-  0.5.1's default credentials, then verify 0.6.0 reads them without reauthenticating.
+- [ ] On Linux, macOS and Windows in disposable OS accounts, authenticate a
+  **test Toggl account** with the previous release (default and named profiles).
+  Verify the new binary can read both without reauthenticating, then log out.
 - [ ] Authenticate two named test profiles, list profiles in text/JSON, check
   `--profile` before/after commands, and log out. Verify CLI > environment profile
   > config profile > environment token > default keyring precedence.

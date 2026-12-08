@@ -12,7 +12,7 @@ cargo build --locked # or cargo build --locked --release
 ```
 
 On Debian/Ubuntu, install `build-essential pkg-config libssl-dev`
-first. FreeBSD source builds require `pkgconf openssl`; use `TOGGL_API_TOKEN`
+first. FreeBSD source builds require `pkgconf openssl dbus`; use `TOGGL_API_TOKEN`
 there rather than relying on a persistent native keyring.
 
 Installing the binary.
@@ -77,7 +77,7 @@ The first command you need to run is `auth` to set up your [Toggl API token](htt
 cargo run auth [API_TOKEN] # or toggl auth [API_TOKEN]
 ```
 
-The API token is stored securely in your Operating System's keychain using the [keyring](https://crates.io/crates/keyring) crate.
+The API token is stored securely in your Operating System's keychain using the [keyring-core](https://crates.io/crates/keyring-core) and its native credential stores.
 
 > **Note**: On some linux environments the `keyring` store is not persistent
 > across reboots. We recommend exporting the api token as `TOGGL_API_TOKEN`
