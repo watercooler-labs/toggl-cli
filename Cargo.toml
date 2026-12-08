@@ -39,7 +39,7 @@ toml = "0.7.3"
 
 # API
 serde = { version = "1.0.159", features = ["derive"] }
-serde_json = "1.0.95"
+serde_json = "1.0.157"
 reqwest = { version = "0.12.28", features = ["json"] }
 tokio = { version = "1.27.0", features = ["full"] }
 base64 = "0.23.1"
