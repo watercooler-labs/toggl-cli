@@ -91,13 +91,76 @@ Project/task lists fetch only the metadata needed for their output, not time-ent
 history. Explicit-ID time-entry edits and deletes fetch the requested entry directly,
 including entries outside recent history, plus any needed project/task metadata.
 Project rename and delete each use one `GET /me/projects` lookup and one mutation;
-missing or ambiguous names cause no mutation. These reductions do not use persistent
-caching or add retries/quota handling.
+missing or ambiguous names cause no mutation. These name lookups remain fresh even
+when metadata caching is enabled. Implicit time-entry edits select the running entry
+(or latest stopped entry) from fresh history, then use the same direct-edit path.
 
 Project rename/delete names match exactly and case-sensitively. If multiple projects
 share a name (even across workspaces), the command now rejects the ambiguous lookup
 rather than choosing an arbitrary project. Use a specific workspace ID and project ID
 through `toggl api` for these cases.
+
+### Metadata caching and rate limits
+
+Projects, tasks, clients, workspaces, tags, and a token-free user profile are cached
+on disk for **up to 24 hours** by default, shared across CLI invocations. Each resource
+gets an independent expiry adjustment of 0–20% earlier (19.2–24 hours by default),
+sampled when stored and persisted so reads never move its expiry. This spreads out
+refreshes without exceeding the configured maximum age. Refreshes are on demand,
+not scheduled; process locks coalesce concurrent refreshes for the same account.
+A timer's bundled `/me?with_related_data=true` lookup also populates the individual
+metadata caches.
+Time-entry history, current timers, authentication checks, and `toggl api` responses
+are **never cached**. Cached profile emails are not proof that a token is still valid.
+
+```shell
+toggl list project --refresh       # Fetch fresh metadata and replace cached data
+toggl current --no-cache           # Bypass metadata reads and fills
+toggl list task --cache-ttl 900     # Accept metadata up to 15 minutes old
+toggl cache clear --profile work   # Clear this account's metadata; no API request
+```
+
+These flags work before or after subcommands. `--refresh` refreshes each needed
+resource once per invocation; it cannot be combined with `--no-cache`.
+`--cache-ttl` sets the maximum age; the same 0–20% early-expiry jitter applies to
+custom values. `--cache-ttl 0` disables caching. Refresh/clear do not reset server
+cooldowns.
+
+Project/tag writes invalidate affected metadata; time-entry writes invalidate tag
+metadata because they can create tags. Unknown raw API writes invalidate all account
+metadata (Reports API POST queries do not). Invalidation still happens with
+`--no-cache` and after uncertain write failures. Logout clears the account's metadata.
+Explicit project/task name or entry-ID metadata misses refresh cached data once
+before proceeding or reporting an error. Use `--refresh` to pick up external renames
+or changes to configuration defaults immediately; otherwise metadata can remain
+stale until its TTL expires. Expired data is not silently served on API errors.
+
+The cache lives under the OS user cache directory, in `metadata-v1/`:
+
+- Linux: `$XDG_CACHE_HOME/toggl-cli` (usually `~/.cache/toggl-cli`)
+- macOS: `~/Library/Caches/studio.watercooler.labs.toggl-cli`
+- Windows: the `toggl-cli` project's cache directory under `%LOCALAPPDATA%`
+
+Accounts are isolated by API base URL and a SHA-256 fingerprint of the effective
+token, not the profile name. Profiles using the same token share a cache; replacing
+a token selects a new cache namespace. Files contain metadata in plaintext, but
+**never API tokens or time-entry history**. Unix cache directories/files are created
+with `0700`/`0600` permissions. Refreshes and mutations use process locks and atomic
+file replacement. Corrupt or unavailable metadata storage falls back to API reads.
+
+Requests are paced at no more than one per second per token on this machine, with
+shared pacing state when storage is available. Quota exhaustion (HTTP 402 with
+quota information) and burst limiting (HTTP 429) report reset/retry times. Known
+cooldowns are persisted so later invocations fail promptly without repeating the
+request. `Retry-After` supports both seconds and HTTP dates; a 429 without it uses
+a 60-second cooldown. Ordinary subscription-related 402 errors are not treated as
+quota exhaustion. Requests, especially writes, are **not automatically retried**.
+
+Toggl's [quota documentation](https://engineering.toggl.com/docs/track/) describes
+separate user and organization quotas; workspaces can share an organization quota.
+The CLI uses response headers rather than spending requests to poll quota endpoints.
+Caching reduces requests, but does not bypass those limits: even one fresh `current`
+request per minute exceeds a 30-request/hour allowance. Avoid frequent status polling.
 
 ### Profiles
 
@@ -222,6 +285,7 @@ Toggl command line app.
 Usage: toggl [OPTIONS] [COMMAND]
 
 Commands:
+  cache           Manage metadata cached for the selected account
   current
   list
   running
@@ -244,12 +308,15 @@ Commands:
   help            Print this message or the help of the given subcommand(s)
 
 Options:
-  -C <DIRECTORY>           Change directory before running the command
-      --proxy <PROXY>      Use custom proxy
-      --fzf                Use fzf instead of the default picker
-      --profile <PROFILE>  Profile name for API token (e.g. 'work', 'personal')
-  -h, --help               Print help
-  -V, --version            Print version
+  -C <DIRECTORY>               Change directory before running the command
+      --proxy <PROXY>          Use custom proxy
+      --fzf                    Use fzf instead of the default picker
+      --profile <PROFILE>      Profile name for API token (e.g. 'work', 'personal')
+      --refresh                Refresh metadata once per resource during this invocation
+      --no-cache               Bypass metadata cache reads and fills (writes still invalidate old data)
+      --cache-ttl <CACHE_TTL>  Maximum metadata age in seconds; expires up to 20% earlier; 0 disables caching [default: 86400]
+  -h, --help                   Print help
+  -V, --version                Print version
 
 ```
 
@@ -266,13 +333,16 @@ Arguments:
 
 Options:
   -i, --interactive
-  -p, --project <PROJECT>  Exact name of the project you want the time entry to be associated with
-  -t, --tags [<TAGS>...]   Space separated list of tags to associate with the time entry, e.g. 'tag1 tag2 tag3'
-      --task <TASK>        Exact name of the task you want the time entry to be associated with, requires --project
+  -p, --project <PROJECT>      Exact name of the project you want the time entry to be associated with
+  -t, --tags [<TAGS>...]       Space separated list of tags to associate with the time entry, e.g. 'tag1 tag2 tag3'
+      --task <TASK>            Exact name of the task you want the time entry to be associated with, requires --project
   -b, --billable
-      --profile <PROFILE>  Profile name for API token (e.g. 'work', 'personal')
-  -h, --help               Print help
-  -V, --version            Print version
+      --profile <PROFILE>      Profile name for API token (e.g. 'work', 'personal')
+      --refresh                Refresh metadata once per resource during this invocation
+      --no-cache               Bypass metadata cache reads and fills (writes still invalidate old data)
+      --cache-ttl <CACHE_TTL>  Maximum metadata age in seconds; expires up to 20% earlier; 0 disables caching [default: 86400]
+  -h, --help                   Print help
+  -V, --version                Print version
 
 ```
 
