@@ -35,6 +35,7 @@ use arguments::Command::Start;
 use arguments::Command::Stop;
 use arguments::CommandLineArguments;
 use arguments::ConfigSubCommand;
+use clap::{CommandFactory, Parser};
 use commands::api::ApiCommand;
 use commands::auth::AuthenticationCommand;
 use commands::cont::ContinueCommand;
@@ -55,11 +56,10 @@ use credentials::get_storage;
 use credentials::Credentials;
 use models::ResultWithDefaultError;
 use std::io;
-use structopt::StructOpt;
 
 #[tokio::main]
 async fn main() -> ResultWithDefaultError<()> {
-    let parsed_args = CommandLineArguments::from_args();
+    let parsed_args = CommandLineArguments::parse();
     match execute_subcommand(parsed_args).await {
         Ok(()) => Ok(()),
         Err(error) => {
@@ -271,9 +271,10 @@ async fn execute_subcommand(args: CommandLineArguments) -> ResultWithDefaultErro
                 None => config::manage::ConfigManageCommand::execute(delete, edit, path).await?,
             },
             Completions { shell } => {
-                CommandLineArguments::clap().gen_completions_to(
-                    env!("CARGO_PKG_NAME"),
+                clap_complete::generate(
                     shell,
+                    &mut CommandLineArguments::command(),
+                    env!("CARGO_PKG_NAME"),
                     &mut io::stdout(),
                 );
             }

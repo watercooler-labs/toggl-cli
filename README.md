@@ -203,44 +203,39 @@ Run the `help` command to see a list of available commands.
 
 ```shell
 $ toggl help
-toggl 0.6.0
 Toggl command line app.
 
-USAGE:
-    toggl [FLAGS] [OPTIONS] [SUBCOMMAND]
+Usage: toggl [OPTIONS] [COMMAND]
 
-FLAGS:
-        --fzf        Use fzf instead of the default picker
-    -h, --help       Prints help information
-    -V, --version    Prints version information
+Commands:
+  current
+  list
+  running
+  stop
+  api             Issue a raw request against the Toggl API and print the JSON response
+  auth            Authenticate with the Toggl API. Find your API token at https://track.toggl.com/profile#api-token
+  logout          Clear stored credentials
+  start           Start a new time entry, call with no arguments to start in interactive mode
+  continue
+  create-project  Create a new project in your workspace
+  delete-project  Delete a project from your workspace by name
+  rename-project  Rename a project in your workspace
+  create-tag      Create a new tag in your workspace
+  delete-tag      Delete a tag from your workspace by name
+  rename-tag      Rename a tag in your workspace
+  edit            Edit a time entry, opens it in $EDITOR when no edit flags are given
+  delete          Delete a time entry by ID
+  config          Manage auto-tracking configuration
+  completions     Create tab-completion scripts
+  help            Print this message or the help of the given subcommand(s)
 
-OPTIONS:
-    -C <directory>             Change directory before running the command
-        --profile <profile>    Profile name for API token (e.g. 'work', 'personal')
-        --proxy <proxy>        Use custom proxy
-
-SUBCOMMANDS:
-    api               Issue a raw request against the Toggl API and print the JSON response
-    auth              Authenticate with the Toggl API. Find your API token at https://track.toggl.com/profile#api-
-                      token
-    completions       Create tab-completion scripts
-    config            Manage auto-tracking configuration
-    continue
-    create-project    Create a new project in your workspace
-    create-tag        Create a new tag in your workspace
-    current
-    delete            Delete a time entry by ID
-    delete-project    Delete a project from your workspace by name
-    delete-tag        Delete a tag from your workspace by name
-    edit              Edit a time entry, opens it in $EDITOR when no edit flags are given
-    help              Prints this message or the help of the given subcommand(s)
-    list
-    logout            Clear stored credentials
-    rename-project    Rename a project in your workspace
-    rename-tag        Rename a tag in your workspace
-    running
-    start             Start a new time entry, call with no arguments to start in interactive mode
-    stop
+Options:
+  -C <DIRECTORY>           Change directory before running the command
+      --proxy <PROXY>      Use custom proxy
+      --fzf                Use fzf instead of the default picker
+      --profile <PROFILE>  Profile name for API token (e.g. 'work', 'personal')
+  -h, --help               Print help
+  -V, --version            Print version
 
 ```
 
@@ -248,26 +243,21 @@ You can also run the `help` command on a specific subcommand.
 
 ```shell
 $ toggl help start
-toggl-start 0.6.0
 Start a new time entry, call with no arguments to start in interactive mode
 
-USAGE:
-    toggl start [FLAGS] [OPTIONS] [--] [description]
+Usage: toggl start [OPTIONS] [DESCRIPTION]
 
-FLAGS:
-    -b, --billable
-    -h, --help           Prints help information
-    -i, --interactive
-    -V, --version        Prints version information
+Arguments:
+  [DESCRIPTION]  Description of the time entry
 
-OPTIONS:
-        --profile <profile>    Profile name for API token (e.g. 'work', 'personal')
-    -p, --project <project>    Exact name of the project you want the time entry to be associated with
-    -t, --tags <tags>...       Space separated list of tags to associate with the time entry, e.g. 'tag1 tag2 tag3'
-        --task <task>          Exact name of the task you want the time entry to be associated with, requires --project
-
-ARGS:
-    <description>    Description of the time entry
+Options:
+  -i, --interactive
+  -p, --project <PROJECT>  Exact name of the project you want the time entry to be associated with
+  -t, --tags [<TAGS>...]   Space separated list of tags to associate with the time entry, e.g. 'tag1 tag2 tag3'
+      --task <TASK>        Exact name of the task you want the time entry to be associated with, requires --project
+  -b, --billable
+      --profile <PROFILE>  Profile name for API token (e.g. 'work', 'personal')
+  -h, --help               Print help
 
 ```
 
