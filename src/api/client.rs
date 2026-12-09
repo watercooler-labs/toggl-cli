@@ -164,7 +164,9 @@ impl V9ApiClient {
 
     async fn get_workspaces(&self) -> ResultWithDefaultError<Vec<NetworkWorkspace>> {
         let url = format!("{}/me/workspaces", self.base_url);
-        self.cached_get("workspaces", url, false).await
+        let workspaces: Vec<NetworkWorkspace> = self.cached_get("workspaces", url, false).await?;
+        self.gate.observe_workspaces(&workspaces).await?;
+        Ok(workspaces)
     }
 
     async fn get_workspace_tags(
@@ -484,6 +486,9 @@ impl ApiClient for V9ApiClient {
             let context: NetworkTimerContext = self
                 .get(format!("{}/me?with_related_data=true", self.base_url))
                 .await?;
+            self.gate
+                .observe_workspaces(context.workspaces.as_deref().unwrap_or_default())
+                .await?;
             return Ok(context.into());
         }
         let mut cache = self.cache.lock().await;
@@ -498,8 +503,9 @@ impl ApiClient for V9ApiClient {
             cache.get("projects"),
             cache.get("tasks"),
             cache.get("clients"),
-            cache.get("workspaces"),
+            cache.get::<Vec<NetworkWorkspace>>("workspaces"),
         ) {
+            self.gate.observe_workspaces(&workspaces).await?;
             return Ok(NetworkTimerContext {
                 default_workspace_id,
                 email: None,
@@ -516,6 +522,9 @@ impl ApiClient for V9ApiClient {
                     .get(format!("{}/me", self.base_url))
                     .query(&[("with_related_data", "true")]),
             )
+            .await?;
+        self.gate
+            .observe_workspaces(context.workspaces.as_deref().unwrap_or_default())
             .await?;
         cache.put("default-workspace", &context.default_workspace_id);
         cache.put("projects", &context.projects.as_deref().unwrap_or_default());

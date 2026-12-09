@@ -49,17 +49,123 @@ fn scope_distinguishes_user_data_from_workspace_requests() {
             "workspace:42",
         ),
         ("/api/v9/organizations/23", "organization:23"),
+        ("/api/v9/organizations/23/workspaces/42", "organization:23"),
+        ("/api/v9/workspaces/0/tags", "unknown"),
+        ("/api/v9/workspaces/not-an-id/tags", "unknown"),
+        ("/api/v9/unrecognized", "unknown"),
+        ("/api/v10/workspaces/42", "unknown"),
     ] {
         let request = client
             .get(format!("https://example.test{path}"))
             .build()
             .unwrap();
-        assert_eq!(request_scope(&request), expected);
+        assert_eq!(request_scope(&request).key(), expected);
     }
     let request = client
         .post("https://example.test/api/v9/time_entries")
         .json(&serde_json::json!({"workspace_id":42}))
         .build()
         .unwrap();
-    assert_eq!(request_scope(&request), "workspace:42");
+    assert_eq!(request_scope(&request), Scope::Workspace(42));
+    let request = client
+        .post("https://example.test/api/v9/me")
+        .json(&serde_json::json!({"workspace_id":42}))
+        .build()
+        .unwrap();
+    assert_eq!(request_scope(&request), Scope::User);
+}
+
+#[test]
+fn workspace_buckets_resolve_to_shared_organizations() {
+    let mut state = State::default();
+    state
+        .workspace_organizations
+        .extend([(1, 10), (2, 10), (3, 20)]);
+    // Simulates a cooldown written by the older workspace-scoped implementation.
+    state.cooldowns.insert(
+        "workspace:1".into(),
+        Cooldown {
+            until_ms: 100,
+            status: 402,
+        },
+    );
+    assert!(state.cooldown(Scope::Workspace(2)).is_some());
+    assert!(state.cooldown(Scope::Organization(10)).is_some());
+    assert!(state.cooldown(Scope::Workspace(3)).is_none());
+    assert!(state.cooldown(Scope::User).is_none());
+    assert!(state.cooldown(Scope::Workspace(99)).is_some());
+    assert!(state.cooldown(Scope::Unknown).is_some());
+    state.promote_workspace_cooldowns();
+    assert!(!state.cooldowns.contains_key("workspace:1"));
+    assert_eq!(state.cooldowns["organization:10"].until_ms, 100);
+}
+
+#[test]
+fn unresolved_workspaces_hold_organization_requests_not_user_reads() {
+    let mut state = State::default();
+    state.cooldowns.insert(
+        "workspace:1".into(),
+        Cooldown {
+            until_ms: 100,
+            status: 402,
+        },
+    );
+    for scope in [
+        Scope::Workspace(1),
+        Scope::Workspace(2),
+        Scope::Organization(20),
+    ] {
+        assert!(state.cooldown(scope).is_some());
+    }
+    assert!(state.cooldown(Scope::User).is_none());
+    state.workspace_organizations.insert(1, 10);
+    state.promote_workspace_cooldowns();
+    assert!(state.cooldown(Scope::Organization(20)).is_none());
+}
+
+#[test]
+fn overlapping_cooldowns_keep_the_longest_delay() {
+    let mut state = State::default();
+    state.workspace_organizations.insert(1, 10);
+    state.insert_cooldown(
+        "*".into(),
+        Cooldown {
+            until_ms: 100,
+            status: 429,
+        },
+    );
+    state.insert_cooldown(
+        "organization:10".into(),
+        Cooldown {
+            until_ms: 200,
+            status: 402,
+        },
+    );
+    state.insert_cooldown(
+        "organization:10".into(),
+        Cooldown {
+            until_ms: 150,
+            status: 402,
+        },
+    );
+    state.insert_cooldown(
+        "workspace:1".into(),
+        Cooldown {
+            until_ms: 300,
+            status: 402,
+        },
+    );
+    state.promote_workspace_cooldowns();
+    assert_eq!(state.cooldown(Scope::Workspace(1)).unwrap().until_ms, 300);
+    assert_eq!(state.cooldown(Scope::User).unwrap().until_ms, 100);
+}
+
+#[test]
+fn old_request_state_without_organization_map_is_readable() {
+    let state: State = serde_json::from_str(
+        r#"{"last_request_ms":0,"cooldowns":{"workspace:1":{"until_ms":100,"status":402}}}"#,
+    )
+    .unwrap();
+    assert!(state.workspace_organizations.is_empty());
+    assert!(state.cooldown(Scope::Workspace(2)).is_some());
 }

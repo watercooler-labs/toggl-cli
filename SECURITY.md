@@ -14,7 +14,9 @@ Cache files use atomic replacement and private Unix permissions. Windows relies
 on the user's cache-directory ACLs. Treat cache contents as private when sharing
 support bundles. `toggl cache clear` clears the selected account's metadata, and
 logout clears metadata before unregistering that profile. Server cooldown state
-contains only timestamps, quota scopes, and status codes and is retained.
+contains only timestamps, quota scopes, status codes, and workspace-to-organization
+ID mappings and is retained. These mappings are learned from metadata already
+requested by the CLI; no full workspace responses or credentials enter this state.
 
 When adding cached resources, use explicitly whitelisted types, retain raw IDs
 independently of display metadata, and test invalidation for both typed and raw

@@ -1,16 +1,19 @@
 //! Shared request pacing and server-directed cooldowns. Never replay a request.
-use super::cache::open_lock;
+mod scope;
+
+use super::{cache::open_lock, models::NetworkWorkspace};
 use crate::{error::ApiError, models::ResultWithDefaultError};
 use reqwest::{header::HeaderMap, Client, Request, RequestBuilder, Response, StatusCode};
+use scope::{request_scope, Scope};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
-    fs,
+    fs::{self, File},
     io::Write,
     path::PathBuf,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, MutexGuard};
 
 #[derive(Debug)]
 pub struct HttpError {
@@ -87,12 +90,49 @@ fn retry_after(headers: &HeaderMap) -> Option<u64> {
 struct State {
     last_request_ms: u64,
     cooldowns: HashMap<String, Cooldown>,
+    #[serde(default)]
+    workspace_organizations: HashMap<i64, i64>,
 }
 
 #[derive(Serialize, Deserialize)]
 struct Cooldown {
     until_ms: u64,
     status: u16,
+}
+
+impl State {
+    fn cooldown(&self, scope: Scope) -> Option<&Cooldown> {
+        let scope = scope.resolve(&self.workspace_organizations);
+        self.cooldowns
+            .iter()
+            .filter(|(key, _)| {
+                scope.may_share_quota(Scope::from_key(key).resolve(&self.workspace_organizations))
+            })
+            // Overlapping quota/burst limits must honor the longest active delay.
+            .map(|(_, cooldown)| cooldown)
+            .max_by_key(|cooldown| cooldown.until_ms)
+    }
+
+    fn insert_cooldown(&mut self, key: String, cooldown: Cooldown) {
+        if self
+            .cooldowns
+            .get(&key)
+            .is_none_or(|old| old.until_ms < cooldown.until_ms)
+        {
+            self.cooldowns.insert(key, cooldown);
+        }
+    }
+
+    fn promote_workspace_cooldowns(&mut self) {
+        for key in self.cooldowns.keys().cloned().collect::<Vec<_>>() {
+            let scope = Scope::from_key(&key);
+            let resolved = scope.resolve(&self.workspace_organizations);
+            if matches!(scope, Scope::Workspace(_)) && scope != resolved {
+                let cooldown = self.cooldowns.remove(&key).unwrap();
+                self.insert_cooldown(resolved.key(), cooldown);
+            }
+        }
+    }
 }
 
 pub struct RequestGate {
@@ -128,22 +168,34 @@ impl RequestGate {
         }
     }
 
-    pub async fn send(
+    /// Reuse metadata already fetched by the CLI; never spend requests probing quota scopes.
+    pub async fn observe_workspaces(
         &self,
-        client: &Client,
-        request: RequestBuilder,
-    ) -> ResultWithDefaultError<Response> {
-        let request = request
-            .build()
-            .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?;
+        workspaces: &[NetworkWorkspace],
+    ) -> ResultWithDefaultError<()> {
         if !self.enabled {
-            return send(client, request).await;
+            return Ok(());
         }
-        let scope = request_scope(&request);
+        let (mut state, lock) = self.lock_state().await?;
+        state.promote_workspace_cooldowns();
+        state.workspace_organizations = workspaces
+            .iter()
+            .filter_map(|workspace| {
+                workspace
+                    .organization_id
+                    .filter(|id| workspace.id > 0 && *id > 0)
+                    .map(|organization| (workspace.id, organization))
+            })
+            .collect();
+        // Also upgrade unresolved cooldowns from older processes/state files.
+        state.promote_workspace_cooldowns();
+        self.persist(&state, &lock);
+        Ok(())
+    }
+
+    async fn lock_state(&self) -> ResultWithDefaultError<(MutexGuard<'_, State>, Option<File>)> {
         let mut state = self.state.lock().await;
-        // A distinct lock avoids inversion with metadata refresh/mutation locks. Hold it
-        // through the response headers so another process observes a newly reported limit.
-        let _lock = if let Some(directory) = &self.directory {
+        let lock = if let Some(directory) = &self.directory {
             match open_lock(directory) {
                 Ok(file) => {
                     let deadline = tokio::time::Instant::now() + Duration::from_secs(35);
@@ -169,20 +221,34 @@ impl RequestGate {
                     }
                     Some(file)
                 }
-                Err(_) => None, // Unavailable cache storage still permits normal online operation.
+                Err(_) => None, // Storage failure still permits normal online operation.
             }
         } else {
             None
         };
-        let now = now_ms();
         state
             .cooldowns
-            .retain(|_, cooldown| cooldown.until_ms > now);
-        if let Some(cooldown) = state
-            .cooldowns
-            .get("*")
-            .or_else(|| state.cooldowns.get(&scope))
-        {
+            .retain(|_, cooldown| cooldown.until_ms > now_ms());
+        Ok((state, lock))
+    }
+
+    pub async fn send(
+        &self,
+        client: &Client,
+        request: RequestBuilder,
+    ) -> ResultWithDefaultError<Response> {
+        let request = request
+            .build()
+            .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?;
+        if !self.enabled {
+            return send(client, request).await;
+        }
+        let scope = request_scope(&request);
+        // Distinct from metadata locks; keep it through response headers so other
+        // processes observe a newly reported limit before sending another request.
+        let (mut state, lock) = self.lock_state().await?;
+        let now = now_ms();
+        if let Some(cooldown) = state.cooldown(scope) {
             let seconds = (cooldown.until_ms - now).div_ceil(1000);
             let status =
                 StatusCode::from_u16(cooldown.status).unwrap_or(StatusCode::TOO_MANY_REQUESTS);
@@ -203,7 +269,7 @@ impl RequestGate {
             .min(interval_ms);
         tokio::time::sleep(Duration::from_millis(wait_ms)).await;
         state.last_request_ms = now_ms();
-        self.persist(&state);
+        self.persist(&state, &lock);
         let response = send(client, request).await?;
         let status = response.status();
         let remaining: Option<i64> = header_number(response.headers(), "x-toggl-quota-remaining");
@@ -217,12 +283,18 @@ impl RequestGate {
         } else if (status.is_success() || status == StatusCode::PAYMENT_REQUIRED)
             && remaining.is_some_and(|remaining| remaining <= 0)
         {
-            reset.map(|seconds| (scope, seconds, 402))
+            reset.map(|seconds| {
+                (
+                    scope.resolve(&state.workspace_organizations).key(),
+                    seconds,
+                    402,
+                )
+            })
         } else {
             None
         };
         if let Some((scope, seconds, status)) = cooldown {
-            state.cooldowns.insert(
+            state.insert_cooldown(
                 scope,
                 Cooldown {
                     until_ms: now_ms().saturating_add(seconds.saturating_mul(1000)),
@@ -230,11 +302,15 @@ impl RequestGate {
                 },
             );
         }
-        self.persist(&state);
+        self.persist(&state, &lock);
         Ok(response)
     }
 
-    fn persist(&self, state: &State) {
+    fn persist(&self, state: &State, lock: &Option<File>) {
+        // Never replace a state file without the cross-process lock.
+        if lock.is_none() {
+            return;
+        }
         let Some(directory) = &self.directory else {
             return;
         };
@@ -264,32 +340,6 @@ fn now_ms() -> u64 {
         .unwrap_or_default()
         .as_millis()
         .min(u64::MAX as u128) as u64
-}
-
-fn request_scope(request: &Request) -> String {
-    let parts = request.url().path().split('/').collect::<Vec<_>>();
-    for pair in parts.windows(2) {
-        if matches!(pair[0], "workspaces" | "workspace") {
-            return format!("workspace:{}", pair[1]);
-        }
-        if pair[0] == "organizations" {
-            return format!("organization:{}", pair[1]);
-        }
-    }
-    // Older creation endpoints put the workspace in the JSON body instead of the URL.
-    if let Some(workspace) = request
-        .body()
-        .and_then(|b| b.as_bytes())
-        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(bytes).ok())
-        .and_then(|body| {
-            body.get("workspace_id")
-                .or_else(|| body.get("wid"))
-                .and_then(|id| id.as_i64())
-        })
-    {
-        return format!("workspace:{workspace}");
-    }
-    "user".into()
 }
 
 #[cfg(test)]

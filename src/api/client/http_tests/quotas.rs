@@ -1,5 +1,11 @@
 use super::*;
 
+const WORKSPACES: &str = r#"[
+    {"id":1,"name":"One","admin":true,"organization_id":10},
+    {"id":2,"name":"Sibling","admin":true,"organization_id":10},
+    {"id":3,"name":"Unrelated","admin":true,"organization_id":20}
+]"#;
+
 fn paced(server: &Server, directory: Option<std::path::PathBuf>) -> V9ApiClient {
     let mut client = server.client();
     client.gate = RequestGate::for_tests(directory, Duration::ZERO);
@@ -85,8 +91,12 @@ async fn subscription_402_does_not_block_unrelated_requests() {
 }
 
 #[tokio::test]
-async fn exhausted_workspace_quota_does_not_block_user_or_other_workspace_reads() {
-    let mut server = Server::start_with_headers(3, |request| {
+async fn exhausted_workspace_quota_blocks_sibling_workspaces_not_other_organizations() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut server = Server::start_with_headers(4, |request| {
+        if request.starts_with("GET /me/workspaces ") {
+            return (200, WORKSPACES, String::new());
+        }
         if request.starts_with("GET /workspaces/1/tags ") {
             (
                 402,
@@ -98,7 +108,8 @@ async fn exhausted_workspace_quota_does_not_block_user_or_other_workspace_reads(
         }
     })
     .await;
-    let client = paced(&server, None);
+    let client = paced(&server, Some(dir.path().into()));
+    client.get_workspaces().await.unwrap();
     assert!(client.get_tags(1).await.is_err());
     assert!(client
         .get_tags(1)
@@ -106,9 +117,132 @@ async fn exhausted_workspace_quota_does_not_block_user_or_other_workspace_reads(
         .unwrap_err()
         .to_string()
         .contains("request not sent"));
-    client.get_projects().await.unwrap();
-    client.get_tags(2).await.unwrap();
+    // New clients load the same organization map and cooldown without API probes.
+    let next = paced(&server, Some(dir.path().into()));
+    for path in [
+        "/workspaces/2/tags",
+        "/organizations/10",
+        "/reports/api/v3/workspace/2/search/time_entries",
+    ] {
+        assert!(next
+            .send_raw(path, "GET", None)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("request not sent"));
+    }
+    assert!(next
+        .create_network_time_entry(NetworkTimeEntry {
+            workspace_id: 2,
+            ..crate::models::TimeEntry::default().into()
+        })
+        .await
+        .unwrap_err()
+        .to_string()
+        .contains("request not sent"));
+    next.get_projects().await.unwrap();
+    next.get_tags(3).await.unwrap();
     server.finish().await;
+}
+
+#[tokio::test]
+async fn unresolved_workspace_cooldowns_allow_metadata_reads_to_identify_the_organization() {
+    let mut server = Server::start_with_headers(4, |request| {
+        if request.starts_with("GET /workspaces/1/tags ") {
+            (
+                402,
+                "quota exhausted",
+                "X-Toggl-Quota-Remaining: 0\r\nX-Toggl-Quota-Resets-In: 120\r\n".into(),
+            )
+        } else if request.starts_with("GET /me/workspaces ") {
+            (200, WORKSPACES, String::new())
+        } else {
+            (200, "[]", String::new())
+        }
+    })
+    .await;
+    let client = paced(&server, None);
+    assert!(client.get_tags(1).await.is_err());
+    for path in ["/workspaces/2/tags", "/organizations/20", "/unrecognized"] {
+        assert!(client
+            .send_raw(path, "GET", None)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("request not sent"));
+    }
+    client.get_projects().await.unwrap(); // User bucket is independent.
+    client.get_workspaces().await.unwrap();
+    assert!(client
+        .get_tags(2)
+        .await
+        .unwrap_err()
+        .to_string()
+        .contains("request not sent"));
+    client.get_tags(3).await.unwrap(); // Proven to belong to a different organization.
+    server.finish().await;
+}
+
+#[tokio::test]
+async fn cold_warm_and_uncached_bootstraps_teach_organization_scopes() {
+    use crate::api::cache::{CacheMode, CacheOptions};
+    for (mode, prewarm) in [
+        (CacheMode::Normal, false),
+        (CacheMode::Normal, true),
+        (CacheMode::Disabled, false),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut server = Server::start_with_headers(3, |request| {
+            if request.starts_with("GET /me?with_related_data=true ") {
+                (
+                    200,
+                    format!(r#"{{"default_workspace_id":1,"workspaces":{WORKSPACES}}}"#),
+                    String::new(),
+                )
+            } else if request.starts_with("GET /workspaces/1/tags ") {
+                (
+                    402,
+                    "quota exhausted".into(),
+                    "X-Toggl-Quota-Remaining: 0\r\nX-Toggl-Quota-Resets-In: 120\r\n".into(),
+                )
+            } else {
+                (200, "[]".into(), String::new())
+            }
+        })
+        .await;
+        let cache = || {
+            MetadataCache::at(
+                Some(dir.path().join("metadata")),
+                &server.url,
+                "test-token",
+                CacheOptions {
+                    mode,
+                    ..Default::default()
+                },
+            )
+        };
+        if prewarm {
+            let mut seed = server.client();
+            seed.cache = cache();
+            seed.get_timer_context().await.unwrap(); // Disabled gate: no organization map yet.
+        }
+        let mut client = paced(&server, Some(dir.path().join("requests")));
+        client.cache = cache();
+        client.get_timer_context().await.unwrap();
+        assert!(client.get_tags(1).await.is_err());
+        client.clear_cache().await.unwrap(); // Clearing display metadata must not bypass quota.
+        let next = paced(&server, Some(dir.path().join("requests")));
+        assert!(next
+            .get_tags(2)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("request not sent"));
+        next.get_tags(3).await.unwrap();
+        let state = std::fs::read_to_string(dir.path().join("requests/state.json")).unwrap();
+        assert!(!state.contains("Sibling")); // Only IDs, not workspace/profile payloads.
+        server.finish().await;
+    }
 }
 
 #[tokio::test]

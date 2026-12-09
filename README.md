@@ -156,8 +156,18 @@ request. `Retry-After` supports both seconds and HTTP dates; a 429 without it us
 a 60-second cooldown. Ordinary subscription-related 402 errors are not treated as
 quota exhaustion. Requests, especially writes, are **not automatically retried**.
 
-Toggl's [quota documentation](https://engineering.toggl.com/docs/track/) describes
-separate user and organization quotas; workspaces can share an organization quota.
+Toggl's [quota documentation](https://engineering.toggl.com/docs/track/#api-quota)
+describes a sliding-window quota per user and organization, plus a separate user
+bucket for `/me` requests. Workspaces in the same organization share one cooldown,
+including workspace-specific Reports API requests. The CLI learns organization IDs
+from workspace metadata and the bundled bootstrap, including warm-cache reads,
+without additional API probes. The ID mapping persists alongside cooldown state.
+
+If a workspace's organization is unknown, active organization cooldowns hold
+potentially related workspace/organization requests conservatively; user-scoped
+reads remain available to obtain metadata. Known unrelated organizations remain
+usable once scopes can be resolved. An unrecognized raw endpoint is treated as
+potentially sharing any quota rather than silently assuming the user bucket.
 The CLI uses response headers rather than spending requests to poll quota endpoints.
 Caching reduces requests, but does not bypass those limits: even one fresh `current`
 request per minute exceeds a 30-request/hour allowance. Avoid frequent status polling.

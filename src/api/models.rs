@@ -113,6 +113,8 @@ pub struct NetworkWorkspace {
     pub id: i64,
     pub name: String,
     pub admin: bool,
+    // Older cached responses may omit this. Missing IDs require conservative quota scoping.
+    pub organization_id: Option<i64>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
