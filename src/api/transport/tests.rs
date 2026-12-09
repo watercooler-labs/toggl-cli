@@ -10,6 +10,12 @@ fn quota_errors_are_distinct_from_subscription_errors() {
     );
     assert!(!subscription.quota_exhausted());
     assert!(!subscription.to_string().contains("retry in"));
+    let subscription = HttpError::new(
+        StatusCode::PAYMENT_REQUIRED,
+        &headers,
+        "Upgrade to unlock this quota feature",
+    );
+    assert!(!subscription.quota_exhausted());
     let mut headers = HeaderMap::new();
     headers.insert("x-toggl-quota-remaining", "0".parse().unwrap());
     headers.insert("x-toggl-quota-resets-in", "120".parse().unwrap());
@@ -178,6 +184,18 @@ fn overlapping_cooldowns_keep_the_longest_delay() {
     state.promote_workspace_cooldowns();
     assert_eq!(state.cooldown(Scope::Workspace(1)).unwrap().until_ms, 300);
     assert_eq!(state.cooldown(Scope::User).unwrap().until_ms, 100);
+}
+
+#[test]
+fn cooldown_checks_handle_expiry_boundaries_without_underflow() {
+    let cooldown = Cooldown {
+        until_ms: 10_000,
+        status: 402,
+    };
+    assert_eq!(cooldown.remaining_secs(8_999), Some(2));
+    assert_eq!(cooldown.remaining_secs(9_999), Some(1));
+    assert_eq!(cooldown.remaining_secs(10_000), None);
+    assert_eq!(cooldown.remaining_secs(10_001), None);
 }
 
 #[test]

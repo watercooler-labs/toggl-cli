@@ -146,6 +146,46 @@ async fn exhausted_workspace_quota_blocks_sibling_workspaces_not_other_organizat
 }
 
 #[tokio::test]
+async fn organization_and_reports_limits_also_block_sibling_workspace_writes() {
+    for (path, method) in [
+        ("/organizations/10", "GET"),
+        ("/reports/api/v3/workspace/2/search/time_entries", "POST"),
+    ] {
+        let mut server = Server::start_with_headers(3, move |request| {
+            if request.starts_with("GET /me/workspaces ") {
+                (200, WORKSPACES, String::new())
+            } else if request.split_whitespace().nth(1) == Some(path) {
+                (
+                    402,
+                    "quota exhausted",
+                    "X-Toggl-Quota-Remaining: 0\r\nX-Toggl-Quota-Resets-In: 120\r\n".into(),
+                )
+            } else {
+                (200, "[]", String::new())
+            }
+        })
+        .await;
+        let client = paced(&server, None);
+        client.get_workspaces().await.unwrap();
+        assert!(client.send_raw(path, method, None).await.is_err());
+        assert!(client
+            .delete_project(1, 42)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("request not sent"));
+        assert!(client
+            .get_tags(2)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("request not sent"));
+        client.get_tags(3).await.unwrap();
+        server.finish().await;
+    }
+}
+
+#[tokio::test]
 async fn unresolved_workspace_cooldowns_allow_metadata_reads_to_identify_the_organization() {
     let mut server = Server::start_with_headers(4, |request| {
         if request.starts_with("GET /workspaces/1/tags ") {

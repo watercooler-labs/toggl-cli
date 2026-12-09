@@ -41,9 +41,13 @@ impl HttpError {
     }
 
     pub fn quota_exhausted(&self) -> bool {
+        let body = self.body.to_ascii_lowercase();
+        let exhausted_message = body.contains("quota")
+            && ["exceeded", "exhausted", "reached"]
+                .iter()
+                .any(|word| body.contains(word));
         self.status == StatusCode::PAYMENT_REQUIRED
-            && (self.remaining.is_some_and(|remaining| remaining <= 0)
-                || self.body.to_ascii_lowercase().contains("quota"))
+            && (self.remaining.is_some_and(|remaining| remaining <= 0) || exhausted_message)
     }
 
     fn quota_delay(&self) -> Option<u64> {
@@ -129,6 +133,17 @@ struct State {
 struct Cooldown {
     until_ms: u64,
     status: u16,
+}
+
+impl Cooldown {
+    fn remaining_secs(&self, now: u64) -> Option<u64> {
+        // A limit can expire between loading state and checking it. Never subtract
+        // an already-expired timestamp or report an active zero-second cooldown.
+        self.until_ms
+            .checked_sub(now)
+            .filter(|ms| *ms > 0)
+            .map(|ms| ms.div_ceil(1000))
+    }
 }
 
 impl State {
@@ -301,8 +316,11 @@ impl RequestGate {
         // processes observe a newly reported limit before sending another request.
         let (mut state, lock) = self.lock_state().await?;
         let now = now_ms();
-        if let Some(cooldown) = state.cooldown(scope) {
-            let seconds = (cooldown.until_ms - now).div_ceil(1000);
+        if let Some((cooldown, seconds)) = state.cooldown(scope).and_then(|cooldown| {
+            cooldown
+                .remaining_secs(now)
+                .map(|seconds| (cooldown, seconds))
+        }) {
             let status =
                 StatusCode::from_u16(cooldown.status).unwrap_or(StatusCode::TOO_MANY_REQUESTS);
             return Err(Box::new(HttpError {
