@@ -15,6 +15,11 @@ use std::{
 };
 use tokio::sync::{Mutex, MutexGuard};
 
+// Toggl recommends backing off for a few minutes on 429. A confirmed hourly
+// quota exhaustion without reset metadata must not become a tight retry loop.
+const BURST_BACKOFF_SECS: u64 = 180;
+const QUOTA_BACKOFF_SECS: u64 = 3600;
+
 #[derive(Debug)]
 pub struct HttpError {
     pub status: StatusCode,
@@ -40,6 +45,31 @@ impl HttpError {
             && (self.remaining.is_some_and(|remaining| remaining <= 0)
                 || self.body.to_ascii_lowercase().contains("quota"))
     }
+
+    fn quota_delay(&self) -> Option<u64> {
+        let depleted = self.quota_exhausted()
+            || ((self.status.is_success() || self.status == StatusCode::TOO_MANY_REQUESTS)
+                && self.remaining.is_some_and(|remaining| remaining <= 0));
+        depleted.then(|| {
+            self.resets_in
+                .into_iter()
+                .chain(self.retry_after)
+                .max()
+                .unwrap_or(QUOTA_BACKOFF_SECS)
+        })
+    }
+
+    fn burst_delay(&self) -> Option<u64> {
+        (self.status == StatusCode::TOO_MANY_REQUESTS)
+            .then(|| self.retry_after.unwrap_or(BURST_BACKOFF_SECS))
+    }
+
+    fn retry_delay(&self) -> Option<u64> {
+        self.quota_delay()
+            .into_iter()
+            .chain(self.burst_delay())
+            .max()
+    }
 }
 
 impl std::fmt::Display for HttpError {
@@ -55,15 +85,16 @@ impl std::fmt::Display for HttpError {
             }
         )?;
         if self.quota_exhausted() {
-            write!(f, "\nAPI quota exhausted")?;
-            if let Some(seconds) = self.resets_in.or(self.retry_after) {
-                write!(f, "; retry in {seconds}s")?;
-            }
+            write!(
+                f,
+                "\nAPI quota exhausted; retry in {}s",
+                self.retry_delay().unwrap_or(QUOTA_BACKOFF_SECS)
+            )?;
         } else if self.status == StatusCode::TOO_MANY_REQUESTS {
             write!(
                 f,
                 "\nRate limited; retry in {}s",
-                self.retry_after.unwrap_or(60)
+                self.retry_delay().unwrap_or(BURST_BACKOFF_SECS)
             )?;
         }
         Ok(())
@@ -120,6 +151,28 @@ impl State {
             .is_none_or(|old| old.until_ms < cooldown.until_ms)
         {
             self.cooldowns.insert(key, cooldown);
+        }
+    }
+
+    fn record_response(&mut self, scope: Scope, response: &HttpError) {
+        if let Some(seconds) = response.burst_delay() {
+            self.insert_cooldown(
+                "*".into(),
+                Cooldown {
+                    until_ms: now_ms().saturating_add(seconds.saturating_mul(1000)),
+                    status: 429,
+                },
+            );
+        }
+        if let Some(seconds) = response.quota_delay() {
+            let key = scope.resolve(&self.workspace_organizations).key();
+            self.insert_cooldown(
+                key,
+                Cooldown {
+                    until_ms: now_ms().saturating_add(seconds.saturating_mul(1000)),
+                    status: 402,
+                },
+            );
         }
     }
 
@@ -272,36 +325,23 @@ impl RequestGate {
         self.persist(&state, &lock);
         let response = send(client, request).await?;
         let status = response.status();
-        let remaining: Option<i64> = header_number(response.headers(), "x-toggl-quota-remaining");
-        let reset: Option<u64> = header_number(response.headers(), "x-toggl-quota-resets-in");
-        let cooldown = if status == StatusCode::TOO_MANY_REQUESTS {
-            Some((
-                "*".into(),
-                retry_after(response.headers()).unwrap_or(60),
-                429,
-            ))
-        } else if (status.is_success() || status == StatusCode::PAYMENT_REQUIRED)
-            && remaining.is_some_and(|remaining| remaining <= 0)
-        {
-            reset.map(|seconds| {
-                (
-                    scope.resolve(&state.workspace_organizations).key(),
-                    seconds,
-                    402,
-                )
-            })
-        } else {
-            None
-        };
-        if let Some((scope, seconds, status)) = cooldown {
-            state.insert_cooldown(
-                scope,
-                Cooldown {
-                    until_ms: now_ms().saturating_add(seconds.saturating_mul(1000)),
-                    status,
-                },
-            );
+        if matches!(
+            status,
+            StatusCode::PAYMENT_REQUIRED | StatusCode::TOO_MANY_REQUESTS
+        ) {
+            // Some quota responses identify exhaustion only in the body. Classify and
+            // persist while still holding the request lock, before another process sends.
+            let headers = response.headers().clone();
+            let body = response
+                .text()
+                .await
+                .unwrap_or_else(|_| "failed to read error response body".into());
+            let error = HttpError::new(status, &headers, &body);
+            state.record_response(scope, &error);
+            self.persist(&state, &lock);
+            return Err(Box::new(error));
         }
+        state.record_response(scope, &HttpError::new(status, response.headers(), ""));
         self.persist(&state, &lock);
         Ok(response)
     }

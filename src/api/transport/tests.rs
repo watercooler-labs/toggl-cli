@@ -19,6 +19,26 @@ fn quota_errors_are_distinct_from_subscription_errors() {
 }
 
 #[test]
+fn body_identified_quota_errors_use_reset_or_retry_after_and_safe_fallbacks() {
+    let mut headers = HeaderMap::new();
+    let quota = HttpError::new(StatusCode::PAYMENT_REQUIRED, &headers, "Quota exhausted");
+    assert_eq!(quota.retry_delay(), Some(3600));
+    headers.insert("retry-after", "90".parse().unwrap());
+    headers.insert("x-toggl-quota-resets-in", "120".parse().unwrap());
+    let quota = HttpError::new(StatusCode::PAYMENT_REQUIRED, &headers, "Quota exhausted");
+    assert_eq!(quota.retry_delay(), Some(120));
+    // Merely having a reset header does not turn a subscription failure into exhaustion.
+    headers.insert("x-toggl-quota-remaining", "10".parse().unwrap());
+    let subscription = HttpError::new(
+        StatusCode::PAYMENT_REQUIRED,
+        &headers,
+        "Upgrade to use this feature",
+    );
+    assert_eq!(subscription.retry_delay(), None);
+    assert!(!subscription.to_string().contains("retry in"));
+}
+
+#[test]
 fn retry_after_supports_seconds_and_http_dates() {
     let mut headers = HeaderMap::new();
     headers.insert("retry-after", "42".parse().unwrap());

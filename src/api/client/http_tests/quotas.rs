@@ -279,6 +279,119 @@ async fn expired_cooldowns_allow_requests_again() {
 }
 
 #[tokio::test]
+async fn quota_body_and_partial_headers_persist_cooldowns_without_retries() {
+    for (headers, delay) in [
+        ("X-Toggl-Quota-Resets-In: 120\r\n", 120),
+        ("Retry-After: 90\r\n", 90),
+        ("X-Toggl-Quota-Resets-In: 10\r\nRetry-After: 90\r\n", 90),
+        ("X-Toggl-Quota-Resets-In: 120\r\nRetry-After: 10\r\n", 120),
+        ("X-Toggl-Quota-Remaining: 0\r\n", 3600),
+        (
+            "X-Toggl-Quota-Resets-In: invalid\r\nRetry-After: -1\r\n",
+            3600,
+        ),
+        ("", 3600),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut server =
+            Server::start_with_headers(1, move |_| (402, "API quota exceeded", headers.into()))
+                .await;
+        let client = paced(&server, Some(dir.path().into()));
+        let error = client
+            .send_raw(
+                "/workspaces/1/projects",
+                "POST",
+                Some(serde_json::json!({"name":"never replay"})),
+            )
+            .await
+            .unwrap_err();
+        assert!(
+            error.to_string().contains(&format!("retry in {delay}s")),
+            "{error}"
+        );
+        let next = paced(&server, Some(dir.path().into()));
+        assert!(next
+            .get_tags(1)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("request not sent"));
+        assert!(server.finish().await[0].starts_with("POST "));
+    }
+}
+
+#[tokio::test]
+async fn headerless_burst_limits_back_off_for_three_minutes() {
+    for headers in ["", "Retry-After: invalid\r\n"] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut server =
+            Server::start_with_headers(1, move |_| (429, "limited", headers.into())).await;
+        let client = paced(&server, Some(dir.path().into()));
+        assert!(client
+            .get_projects()
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("retry in 180s"));
+        let next = paced(&server, Some(dir.path().into()));
+        assert!(next
+            .get_tags(1)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("request not sent"));
+        server.finish().await;
+    }
+}
+
+#[tokio::test]
+async fn simultaneous_burst_and_quota_limits_keep_both_scopes() {
+    let mut server = Server::start_with_headers(2, |request| {
+        if request.starts_with("GET /me/projects ") {
+            (
+                429,
+                "limited",
+                "Retry-After: 0\r\nX-Toggl-Quota-Remaining: 0\r\nX-Toggl-Quota-Resets-In: 120\r\n"
+                    .into(),
+            )
+        } else {
+            (200, "[]", String::new())
+        }
+    })
+    .await;
+    let client = paced(&server, None);
+    assert!(client
+        .get_projects()
+        .await
+        .unwrap_err()
+        .to_string()
+        .contains("retry in 120s"));
+    assert!(client
+        .get_clients()
+        .await
+        .unwrap_err()
+        .to_string()
+        .contains("request not sent"));
+    client.get_tags(1).await.unwrap(); // Burst cooldown expired, and this isn't the user quota.
+    server.finish().await;
+}
+
+#[tokio::test]
+async fn successful_last_request_without_reset_metadata_uses_conservative_fallback() {
+    let mut server =
+        Server::start_with_headers(1, |_| (200, "[]", "X-Toggl-Quota-Remaining: 0\r\n".into()))
+            .await;
+    let client = paced(&server, None);
+    client.get_projects().await.unwrap();
+    let error = client.get_clients().await.unwrap_err().to_string();
+    assert!(
+        error.contains("request not sent") && error.contains("retry in 3600s"),
+        "{error}"
+    );
+    server.finish().await;
+}
+
+#[tokio::test]
 async fn pacing_serializes_concurrent_requests_across_clients() {
     let dir = tempfile::tempdir().unwrap();
     let mut server = Server::start(3, |_| (200, "[]")).await;

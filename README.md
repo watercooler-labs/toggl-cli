@@ -148,13 +148,21 @@ a token selects a new cache namespace. Files contain metadata in plaintext, but
 with `0700`/`0600` permissions. Refreshes and mutations use process locks and atomic
 file replacement. Corrupt or unavailable metadata storage falls back to API reads.
 
-Requests are paced at no more than one per second per token on this machine, with
-shared pacing state when storage is available. Quota exhaustion (HTTP 402 with
-quota information) and burst limiting (HTTP 429) report reset/retry times. Known
-cooldowns are persisted so later invocations fail promptly without repeating the
-request. `Retry-After` supports both seconds and HTTP dates; a 429 without it uses
-a 60-second cooldown. Ordinary subscription-related 402 errors are not treated as
-quota exhaustion. Requests, especially writes, are **not automatically retried**.
+Requests are conservatively paced at no more than one per second per token on
+this machine, following Toggl's burst-limit guidance; this is separate from the
+hourly quota. Pacing state is shared when storage is available. Quota exhaustion
+(HTTP 402 with quota information) and burst limiting (HTTP 429) report reset/retry
+times. Known cooldowns are persisted so later invocations fail promptly without
+repeating the request. `Retry-After` supports both seconds and HTTP dates; a 429
+without a usable value backs off for three minutes. Confirmed quota exhaustion
+without either reset or retry timing uses a conservative one-hour cooldown.
+
+Quota errors identified by their body are remembered even if quota headers are
+missing. A successful response reporting zero remaining requests also starts a
+cooldown. When quota and burst limits overlap, the longest applicable delay wins;
+reset times come from the server, not the next clock-hour boundary. Ordinary
+subscription-related 402 errors are not treated as quota exhaustion. Requests,
+especially writes, are **not automatically retried**.
 
 Toggl's [quota documentation](https://engineering.toggl.com/docs/track/#api-quota)
 describes a sliding-window quota per user and organization, plus a separate user
