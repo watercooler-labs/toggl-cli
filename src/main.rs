@@ -30,14 +30,15 @@ use arguments::Command::Edit;
 use arguments::Command::List;
 use arguments::Command::Log;
 use arguments::Command::Logout;
+use arguments::Command::Project;
 use arguments::Command::RenameProject;
 use arguments::Command::RenameTag;
 use arguments::Command::Running;
 use arguments::Command::Start;
 use arguments::Command::Stop;
-use arguments::CommandLineArguments;
-use arguments::ConfigSubCommand;
-use clap::{CommandFactory, Parser};
+use arguments::Command::Tag;
+use arguments::{CommandLineArguments, ConfigSubCommand, ProjectCommand, TagCommand};
+use clap::Parser;
 use commands::api::ApiCommand;
 use commands::auth::AuthenticationCommand;
 use commands::cont::ContinueCommand;
@@ -216,28 +217,37 @@ async fn execute_subcommand(args: CommandLineArguments) -> ResultWithDefaultErro
                 log.execute(get_default_api_client()?).await?
             }
 
-            CreateProject { name, color } => {
-                CreateProjectCommand::execute(get_default_api_client()?, name, color).await?
+            Project(ProjectCommand::List(list)) => {
+                ListCommand::execute(get_default_api_client()?, list.into_project_list()).await?
+            }
+            Project(ProjectCommand::Create(args)) | CreateProject(args) => {
+                CreateProjectCommand::execute(get_default_api_client()?, args.name, args.color)
+                    .await?
+            }
+            Project(ProjectCommand::Rename(args)) | RenameProject(args) => {
+                RenameProjectCommand::execute(
+                    get_default_api_client()?,
+                    args.old_name,
+                    args.new_name,
+                )
+                .await?
+            }
+            Project(ProjectCommand::Delete(args)) | DeleteProject(args) => {
+                DeleteProjectCommand::execute(get_default_api_client()?, args.name).await?
             }
 
-            DeleteProject { name } => {
-                DeleteProjectCommand::execute(get_default_api_client()?, name).await?
+            Tag(TagCommand::List(list)) => {
+                ListCommand::execute(get_default_api_client()?, list.into_tag_list()).await?
             }
-
-            RenameProject { old_name, new_name } => {
-                RenameProjectCommand::execute(get_default_api_client()?, old_name, new_name).await?
+            Tag(TagCommand::Create(args)) | CreateTag(args) => {
+                CreateTagCommand::execute(get_default_api_client()?, args.name).await?
             }
-
-            CreateTag { name } => {
-                CreateTagCommand::execute(get_default_api_client()?, name).await?
+            Tag(TagCommand::Rename(args)) | RenameTag(args) => {
+                RenameTagCommand::execute(get_default_api_client()?, args.old_name, args.new_name)
+                    .await?
             }
-
-            DeleteTag { name } => {
-                DeleteTagCommand::execute(get_default_api_client()?, name).await?
-            }
-
-            RenameTag { old_name, new_name } => {
-                RenameTagCommand::execute(get_default_api_client()?, old_name, new_name).await?
+            Tag(TagCommand::Delete(args)) | DeleteTag(args) => {
+                DeleteTagCommand::execute(get_default_api_client()?, args.name).await?
             }
 
             Edit {
@@ -327,7 +337,7 @@ async fn execute_subcommand(args: CommandLineArguments) -> ResultWithDefaultErro
             Completions { shell } => {
                 clap_complete::generate(
                     shell,
-                    &mut CommandLineArguments::command(),
+                    &mut CommandLineArguments::completion_command(),
                     env!("CARGO_PKG_NAME"),
                     &mut io::stdout(),
                 );

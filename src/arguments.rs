@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, Parser, Subcommand};
 use clap_complete::Shell;
 use jiff::civil::Date;
 
@@ -60,6 +60,19 @@ pub struct CommandLineArguments {
     /// Maximum metadata age in seconds; expires up to 20% earlier; 0 disables caching
     #[arg(long, global = true, default_value_t = crate::api::cache::DEFAULT_TTL_SECS)]
     pub cache_ttl: u64,
+}
+
+impl CommandLineArguments {
+    pub fn completion_command() -> clap::Command {
+        // clap_complete walks even hidden subcommands. Only offer the public
+        // command tree, not the flat spellings kept for existing scripts.
+        let cli = Self::command();
+        clap::Command::new(env!("CARGO_PKG_NAME"))
+            .version(env!("CARGO_PKG_VERSION"))
+            .propagate_version(true)
+            .args(cli.get_arguments().cloned())
+            .subcommands(cli.get_subcommands().filter(|c| !c.is_hide_set()).cloned())
+    }
 }
 
 #[derive(Debug, Default, clap::Args)]
@@ -174,43 +187,25 @@ pub enum Command {
         #[arg(short, long, requires = "interactive")]
         verbose: bool,
     },
-    /// Create a new project in your workspace
-    CreateProject {
-        /// Name of the project to create
-        name: String,
-        /// Hex color for the project (e.g. #06aaf5)
-        #[arg(short, long, default_value = "#06aaf5")]
-        color: String,
-    },
-    /// Delete a project from your workspace by name
-    DeleteProject {
-        /// Name of the project to delete
-        name: String,
-    },
-    /// Rename a project in your workspace
-    RenameProject {
-        /// Current name of the project
-        old_name: String,
-        /// New name for the project
-        new_name: String,
-    },
-    /// Create a new tag in your workspace
-    CreateTag {
-        /// Name of the tag to create
-        name: String,
-    },
-    /// Delete a tag from your workspace by name
-    DeleteTag {
-        /// Name of the tag to delete
-        name: String,
-    },
-    /// Rename a tag in your workspace
-    RenameTag {
-        /// Current name of the tag
-        old_name: String,
-        /// New name for the tag
-        new_name: String,
-    },
+    /// List, create, rename or delete projects
+    #[command(subcommand)]
+    Project(ProjectCommand),
+    /// List, create, rename or delete tags in the default workspace
+    #[command(subcommand)]
+    Tag(TagCommand),
+    // Keep the original spellings and their arguments usable in scripts.
+    #[command(hide = true)]
+    CreateProject(CreateProjectArgs),
+    #[command(hide = true)]
+    DeleteProject(DeleteProjectArgs),
+    #[command(hide = true)]
+    RenameProject(RenameProjectArgs),
+    #[command(hide = true)]
+    CreateTag(CreateTagArgs),
+    #[command(hide = true)]
+    DeleteTag(DeleteTagArgs),
+    #[command(hide = true)]
+    RenameTag(RenameTagArgs),
     /// Edit a time entry (without edit flags, open $VISUAL, $EDITOR, or vim)
     Edit {
         /// ID from 'toggl list -v' (default: the running entry, otherwise the latest stopped entry)
@@ -259,6 +254,101 @@ pub enum Command {
         #[arg(short, long, value_enum, default_value = "bash", ignore_case = true)]
         shell: Shell,
     },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ProjectCommand {
+    /// List projects (same as 'toggl list project')
+    List(ResourceListArgs),
+    Create(CreateProjectArgs),
+    Rename(RenameProjectArgs),
+    Delete(DeleteProjectArgs),
+}
+
+#[derive(Debug, Subcommand)]
+pub enum TagCommand {
+    /// List tags (same as 'toggl list tag')
+    List(ResourceListArgs),
+    Create(CreateTagArgs),
+    Rename(RenameTagArgs),
+    Delete(DeleteTagArgs),
+}
+
+#[derive(Debug, clap::Args)]
+pub struct ResourceListArgs {
+    /// Limit results (default: all returned by Toggl)
+    #[arg(short, long)]
+    number: Option<usize>,
+    /// Output in JSON format
+    #[arg(short, long)]
+    json: bool,
+}
+
+impl ResourceListArgs {
+    pub fn into_project_list(self) -> ListArgs {
+        ListArgs {
+            number: self.number,
+            entity: Some(Entity::Project { json: self.json }),
+            ..ListArgs::default()
+        }
+    }
+
+    pub fn into_tag_list(self) -> ListArgs {
+        ListArgs {
+            number: self.number,
+            entity: Some(Entity::Tag { json: self.json }),
+            ..ListArgs::default()
+        }
+    }
+}
+
+/// Create a project in the default workspace
+#[derive(Debug, clap::Args)]
+pub struct CreateProjectArgs {
+    /// Name of the project to create
+    pub name: String,
+    /// Hex color for the project (e.g. #06aaf5)
+    #[arg(short, long, default_value = "#06aaf5")]
+    pub color: String,
+}
+
+/// Rename a project by its exact name
+#[derive(Debug, clap::Args)]
+pub struct RenameProjectArgs {
+    /// Current name of the project
+    pub old_name: String,
+    /// New name for the project
+    pub new_name: String,
+}
+
+/// Delete a project by its exact name
+#[derive(Debug, clap::Args)]
+pub struct DeleteProjectArgs {
+    /// Name of the project to delete
+    pub name: String,
+}
+
+/// Create a tag in the default workspace
+#[derive(Debug, clap::Args)]
+pub struct CreateTagArgs {
+    /// Name of the tag to create
+    pub name: String,
+}
+
+/// Rename a tag in the default workspace
+#[derive(Debug, clap::Args)]
+pub struct RenameTagArgs {
+    /// Current name of the tag
+    pub old_name: String,
+    /// New name for the tag
+    pub new_name: String,
+}
+
+/// Delete a tag from the default workspace
+#[derive(Debug, clap::Args)]
+pub struct DeleteTagArgs {
+    /// Name of the tag to delete
+    pub name: String,
 }
 
 #[derive(Debug, Subcommand)]
@@ -360,6 +450,82 @@ mod tests {
                 command: CacheCommand::Clear
             })
         ));
+    }
+
+    #[test]
+    fn grouped_and_flat_commands_require_the_same_names() {
+        for resource in ["project", "tag"] {
+            for action in ["create", "rename", "delete"] {
+                let flat = format!("{action}-{resource}");
+                for mut args in [vec!["toggl", resource, action], vec!["toggl", &flat]] {
+                    if action == "rename" {
+                        args.push("Old name");
+                    }
+                    let err = CommandLineArguments::try_parse_from(&args).unwrap_err();
+                    assert_eq!(err.kind(), clap::error::ErrorKind::MissingRequiredArgument);
+                    args.push("My name");
+                    CommandLineArguments::try_parse_from(args).unwrap();
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn project_create_preserves_color_options_and_default() {
+        for mut args in [
+            vec!["toggl", "project", "create"],
+            vec!["toggl", "create-project"],
+        ] {
+            args.push("My Project");
+            let check = |args: &[&str], color: &str| {
+                let parsed = CommandLineArguments::try_parse_from(args).unwrap();
+                let project = match parsed.cmd.unwrap() {
+                    Command::Project(ProjectCommand::Create(p)) | Command::CreateProject(p) => p,
+                    _ => panic!("expected project creation"),
+                };
+                assert_eq!(project.name, "My Project");
+                assert_eq!(project.color, color);
+            };
+            check(&args, "#06aaf5");
+            args.extend(["--color", "#123456"]);
+            check(&args, "#123456");
+        }
+    }
+
+    #[test]
+    fn grouped_lists_preserve_limits_json_and_global_options() {
+        for resource in ["project", "tag"] {
+            let args = CommandLineArguments::try_parse_from([
+                "toggl",
+                resource,
+                "--profile",
+                "work",
+                "list",
+                "-n",
+                "3",
+                "--json",
+                "--refresh",
+            ])
+            .unwrap();
+            assert_eq!(args.profile.as_deref(), Some("work"));
+            assert!(args.refresh);
+            let list = match args.cmd.unwrap() {
+                Command::Project(ProjectCommand::List(options)) => options.into_project_list(),
+                Command::Tag(TagCommand::List(options)) => options.into_tag_list(),
+                _ => panic!("expected a grouped list"),
+            };
+            assert_eq!(list.number, Some(3));
+            assert!(matches!(
+                (resource, list.entity),
+                ("project", Some(Entity::Project { json: true }))
+                    | ("tag", Some(Entity::Tag { json: true }))
+            ));
+            for flag in ["--verbose", "--since=2026-12-09", "--until=2026-12-10"] {
+                let err = CommandLineArguments::try_parse_from(["toggl", resource, "list", flag])
+                    .unwrap_err();
+                assert_eq!(err.kind(), clap::error::ErrorKind::UnknownArgument);
+            }
+        }
     }
 
     #[test]

@@ -168,6 +168,29 @@ toggl continue -iv   # Show exact times and IDs in the picker
 
 Cancelling the picker leaves the running timer untouched.
 
+### Projects and tags
+
+Use `toggl list project` or `toggl list tag` to see available names. The
+`project` and `tag` commands also offer `list` alongside `create`, `rename`
+and `delete`:
+
+```shell
+toggl list -n 5 project --json     # Same as: toggl project list -n 5 --json
+toggl list tag                     # Same as: toggl tag list
+
+toggl project create "Website" --color '#06aaf5'
+toggl project rename "Website" "Website redesign"
+toggl tag create review
+toggl tag rename review "code review"
+```
+
+New projects and all tag commands use your default workspace. Project rename
+and delete look for an exact, unique name across workspaces. To delete by
+name, use `toggl project delete <NAME>` or `toggl tag delete <NAME>`.
+
+Existing scripts can keep using `create-project`, `rename-project`,
+`delete-project`, `create-tag`, `rename-tag` and `delete-tag`.
+
 ### API requests
 
 Project/task lists fetch only the metadata needed for their output, not time-entry
@@ -385,28 +408,24 @@ Track time with Toggl. Without a command, show the running time entry.
 Usage: toggl [OPTIONS] [COMMAND]
 
 Commands:
-  cache           Manage metadata cached for the selected account
-  current         Show the running time entry (default)
-  list            List time entries unless another resource is specified
-  running         Show the running time entry (same as 'current')
-  stop            Stop the running time entry
-  api             Issue a raw request against the Toggl API and print the JSON response
-  auth            Authenticate with the Toggl API. Find your API token at https://track.toggl.com/profile#api-token
-  logout          Clear the selected profile's stored token and cached metadata
-  start           Start a time entry using configured defaults (use -i for interactive mode)
-  log             Log a completed time entry without interrupting the running timer
-  continue        Resume the first stopped entry in your history
-  create-project  Create a new project in your workspace
-  delete-project  Delete a project from your workspace by name
-  rename-project  Rename a project in your workspace
-  create-tag      Create a new tag in your workspace
-  delete-tag      Delete a tag from your workspace by name
-  rename-tag      Rename a tag in your workspace
-  edit            Edit a time entry (without edit flags, open $VISUAL, $EDITOR, or vim)
-  delete          Delete a time entry by ID
-  config          Show or manage the auto-tracking configuration for this directory
-  completions     Create tab-completion scripts
-  help            Print this message or the help of the given subcommand(s)
+  cache        Manage metadata cached for the selected account
+  current      Show the running time entry (default)
+  list         List time entries unless another resource is specified
+  running      Show the running time entry (same as 'current')
+  stop         Stop the running time entry
+  api          Issue a raw request against the Toggl API and print the JSON response
+  auth         Authenticate with the Toggl API. Find your API token at https://track.toggl.com/profile#api-token
+  logout       Clear the selected profile's stored token and cached metadata
+  start        Start a time entry using configured defaults (use -i for interactive mode)
+  log          Log a completed time entry without interrupting the running timer
+  continue     Resume the first stopped entry in your history
+  project      List, create, rename or delete projects
+  tag          List, create, rename or delete tags in the default workspace
+  edit         Edit a time entry (without edit flags, open $VISUAL, $EDITOR, or vim)
+  delete       Delete a time entry by ID
+  config       Show or manage the auto-tracking configuration for this directory
+  completions  Create tab-completion scripts
+  help         Print this message or the help of the given subcommand(s)
 
 Options:
   -C <DIRECTORY>               Change directory before running the command

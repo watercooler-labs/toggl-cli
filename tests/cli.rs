@@ -63,6 +63,27 @@ fn help_explains_what_happens_without_arguments() {
 }
 
 #[test]
+fn help_groups_project_and_tag_commands_without_advertising_flat_spellings() {
+    let help = |args: &[&str]| {
+        let output = binary().args(args).output().unwrap();
+        assert!(output.status.success(), "{args:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let root = help(&["--help"]);
+    let list = help(&["help", "list"]);
+    for resource in ["project", "tag"] {
+        let group = help(&[resource, "--help"]);
+        assert!(root.contains(&format!("\n  {resource} ")));
+        assert!(list.contains(&format!("\n  {resource} ")));
+        assert!(group.contains(&format!("toggl list {resource}")));
+        for action in ["list", "create", "rename", "delete"] {
+            assert!(group.contains(&format!("\n  {action} ")), "{group}");
+            assert!(!root.contains(&format!("{action}-{resource}")), "{root}");
+        }
+    }
+}
+
+#[test]
 fn profile_examples_parse_without_accessing_credentials() {
     for subcommand in ["auth", "logout"] {
         let output = binary()
@@ -282,7 +303,14 @@ mod isolated_config {
                 String::from_utf8_lossy(&output.stderr)
             );
             assert!(output.stderr.is_empty());
-            assert!(!output.stdout.is_empty());
+            let script = String::from_utf8(output.stdout).unwrap();
+            for resource in ["project", "tag"] {
+                for action in ["create", "rename", "delete"] {
+                    assert!(script.contains(action), "{shell} missing {action}");
+                    let flat = format!("{action}-{resource}");
+                    assert!(!script.contains(&flat), "{shell} still suggests {flat}");
+                }
+            }
         }
     }
 
