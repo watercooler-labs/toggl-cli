@@ -2,6 +2,21 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
 use clap_complete::Shell;
+use jiff::civil::Date;
+
+const LIST_DATE_HELP: &str = "\
+Date filters apply only to time entries and use the entry's start date.
+Put the flags before the optional 'time-entry' subcommand.
+
+--since alone includes today (UTC). --until alone includes the named day.
+With both flags, the end date is excluded. For one day, set --until to the following day:
+  toggl list --since 2026-12-09 --until 2026-12-10 time-entry
+
+Use --json to see start and stop timestamps.";
+
+fn parse_list_date(value: &str) -> Result<Date, &'static str> {
+    Date::strptime("%F", value).map_err(|_| "expected a valid date (YYYY-MM-DD)")
+}
 
 #[derive(Debug, Parser)]
 #[command(
@@ -71,6 +86,7 @@ pub enum Command {
     /// Show the running time entry (default)
     Current,
     /// List time entries unless another resource is specified
+    #[command(after_help = LIST_DATE_HELP)]
     List {
         /// Limit results (default: all returned by Toggl; ignored for profiles)
         #[arg(short, long)]
@@ -78,12 +94,12 @@ pub enum Command {
         /// Output in JSON format
         #[arg(short, long)]
         json: bool,
-        /// Include time entries from this date through today (UTC) unless --until is set
-        #[arg(long, value_name = "YYYY-MM-DD")]
-        since: Option<String>,
+        /// Include time entries starting on or after this date (through today UTC if used alone)
+        #[arg(long, value_name = "YYYY-MM-DD", value_parser = parse_list_date)]
+        since: Option<Date>,
         /// End date for time entries (inclusive alone, exclusive with --since)
-        #[arg(long, value_name = "YYYY-MM-DD")]
-        until: Option<String>,
+        #[arg(long, value_name = "YYYY-MM-DD", value_parser = parse_list_date)]
+        until: Option<Date>,
         #[command(subcommand)]
         entity: Option<Entity>,
     },
@@ -247,9 +263,7 @@ pub enum Entity {
         json: bool,
     },
     /// List time entries (default)
-    #[command(
-        after_help = "To filter by date, put --since or --until before time-entry. See 'toggl list --help'."
-    )]
+    #[command(after_help = LIST_DATE_HELP)]
     TimeEntry {
         /// Output in JSON format
         #[arg(short, long)]

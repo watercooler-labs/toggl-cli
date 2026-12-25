@@ -214,7 +214,7 @@ async fn entity_fetch_failures_are_not_empty_successes() {
 }
 
 #[tokio::test]
-async fn filtered_fetch_failures_propagate_and_dates_are_encoded() {
+async fn filtered_fetch_failures_propagate() {
     let mut server = Server::start(4, |request| {
         if request.starts_with("GET /me/time_entries?") {
             (429, "rate limited")
@@ -226,11 +226,27 @@ async fn filtered_fetch_failures_propagate_and_dates_are_encoded() {
     assert!(server
         .client()
         .get_time_entries_filtered(
-            Some("2026-11-20&injected=1".into()),
-            Some("2026-11-21".into()),
+            Some(jiff::civil::date(2026, 11, 20)),
+            Some(jiff::civil::date(2026, 11, 21)),
         )
         .await
-        .is_err());
+        .unwrap_err()
+        .to_string()
+        .contains("429"));
+    server.finish().await;
+}
+
+#[tokio::test]
+async fn time_entry_query_values_are_encoded() {
+    let mut server = Server::start(1, |_| (200, "[]")).await;
+    server
+        .client()
+        .get_time_entries(&[
+            ("start_date", "2026-11-20&injected=1".into()),
+            ("end_date", "2026-11-21".into()),
+        ])
+        .await
+        .unwrap();
     let requests = server.finish().await;
     assert!(requests.iter().any(|r| r.starts_with(
         "GET /me/time_entries?start_date=2026-11-20%26injected%3D1&end_date=2026-11-21 "

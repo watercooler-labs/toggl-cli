@@ -96,8 +96,8 @@ pub trait ApiClient {
     async fn create_time_entry(&self, time_entry: TimeEntry) -> ResultWithDefaultError<i64>;
     async fn get_time_entries_filtered(
         &self,
-        since: Option<String>,
-        until: Option<String>,
+        since: Option<Date>,
+        until: Option<Date>,
     ) -> ResultWithDefaultError<Vec<TimeEntry>>;
     async fn delete_time_entry(
         &self,
@@ -150,15 +150,11 @@ pub struct V9ApiClient {
 // standalone before filter stop at midnight, so include the last day by
 // advancing the cutoff only when we supply it ourselves.
 fn time_entry_params(
-    since: Option<String>,
-    until: Option<String>,
+    since: Option<Date>,
+    until: Option<Date>,
 ) -> ResultWithDefaultError<Vec<(&'static str, String)>> {
     let invalid = |message: String| -> Box<dyn std::error::Error + Send> {
         Box::new(io::Error::new(io::ErrorKind::InvalidInput, message))
-    };
-    let parse = |flag: &str, value: &str| {
-        Date::strptime("%F", value)
-            .map_err(|_| invalid(format!("{flag} requires a valid date (YYYY-MM-DD)")))
     };
     let next_day = |day: Date| {
         day.tomorrow()
@@ -168,21 +164,22 @@ fn time_entry_params(
         (None, None) => return Ok(vec![]),
         (Some(start), Some(end)) => (start, end),
         (Some(start), None) => {
-            let start = parse("--since", &start)?;
             let today = Offset::UTC.to_datetime(Timestamp::now()).date();
             if start > today {
                 return Err(invalid(format!(
                     "--since is after today ({today} UTC); supply --until for a future range"
                 )));
             }
-            (start.to_string(), next_day(today)?.to_string())
+            (start, next_day(today)?)
         }
         (None, Some(end)) => {
-            let end = parse("--until", &end)?;
             return Ok(vec![("before", next_day(end)?.to_string())]);
         }
     };
-    Ok(vec![("start_date", start), ("end_date", end)])
+    Ok(vec![
+        ("start_date", start.to_string()),
+        ("end_date", end.to_string()),
+    ])
 }
 
 impl V9ApiClient {
@@ -806,8 +803,8 @@ impl ApiClient for V9ApiClient {
 
     async fn get_time_entries_filtered(
         &self,
-        since: Option<String>,
-        until: Option<String>,
+        since: Option<Date>,
+        until: Option<Date>,
     ) -> ResultWithDefaultError<Vec<TimeEntry>> {
         let params = time_entry_params(since, until)?;
         let (network_entries, network_projects, network_tasks, network_clients) = tokio::join!(

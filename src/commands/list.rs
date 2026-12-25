@@ -3,6 +3,7 @@ use crate::api::models::NetworkProject;
 use crate::arguments::Entity;
 use crate::models::ResultWithDefaultError;
 use crate::models::{Client, Project, Task};
+use jiff::civil::Date;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::io::{self, BufWriter, Write};
@@ -40,8 +41,8 @@ impl ListCommand {
         api_client: impl ApiClient,
         count: Option<usize>,
         json_flag: bool,
-        since: Option<String>,
-        until: Option<String>,
+        since: Option<Date>,
+        until: Option<Date>,
         entity: Option<Entity>,
     ) -> ResultWithDefaultError<()> {
         let mut writer = BufWriter::new(io::stdout());
@@ -65,8 +66,8 @@ impl ListCommand {
         api_client: impl ApiClient,
         count: Option<usize>,
         json_flag: bool,
-        since: Option<String>,
-        until: Option<String>,
+        since: Option<Date>,
+        until: Option<Date>,
         entity: Option<Entity>,
         writer: &mut impl Write,
     ) -> ResultWithDefaultError<()> {
@@ -220,7 +221,7 @@ mod tests {
 
     #[tokio::test]
     async fn failed_fetches_never_emit_empty_json_or_errors_on_stdout() {
-        for since in [None, Some("2026-11-20".to_string())] {
+        for since in [None, Some(jiff::civil::date(2026, 11, 20))] {
             let mut client = MockApiClient::new();
             if since.is_some() {
                 client

@@ -83,6 +83,27 @@ async fn execute_subcommand(args: CommandLineArguments) -> ResultWithDefaultErro
         )));
     }
     let command = args.cmd;
+    // Profiles take a separate path, so check every list before resolving credentials.
+    if let Some(List {
+        since,
+        until,
+        entity,
+        ..
+    }) = &command
+    {
+        if (since.is_some() || until.is_some())
+            && !matches!(entity, None | Some(arguments::Entity::TimeEntry { .. }))
+        {
+            return Err(Box::new(io::Error::other(
+                "--since and --until are only supported for time entries",
+            )));
+        }
+        if matches!((since, until), (Some(start), Some(end)) if start >= end) {
+            return Err(Box::new(io::Error::other(
+                "--until must be later than --since (exclusive end date). For one day, set --until to the following day.",
+            )));
+        }
+    }
     let picker = picker::get_picker(args.fzf);
     if let Some(directory) = args.directory {
         if !directory.exists() {

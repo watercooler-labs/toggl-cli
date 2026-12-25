@@ -114,8 +114,8 @@ projects outside the configured workspace are rejected before creating an entry.
 ### List time entries by date
 
 `--since` and `--until` filter time entries by their start date (`YYYY-MM-DD`).
-Put the flags before the optional `time-entry` subcommand. They don't apply to
-projects, tasks, tags, or profiles.
+Use either flag alone or both together, before the optional `time-entry`
+subcommand. Other lists (projects, tasks, tags and profiles) reject date filters.
 
 ```shell
 toggl list --since 2026-12-12                     # Dec 12 through today (UTC)
@@ -124,8 +124,13 @@ toggl list --since 2026-12-09 --until 2026-12-10  # Dec 9 only
 ```
 
 Used alone, `--until` includes the named day. With both flags, the range starts
-on `--since` and stops **before** `--until`. To list a single day, use the
-following day as the end date.
+on `--since` and stops **before** `--until`, so `--until` must be later than
+`--since`. For a single day, use the following day as the end date. Add `--json`
+to check the `start` and `stop` timestamps:
+
+```shell
+toggl list --since 2026-12-09 --until 2026-12-10 time-entry --json
+```
 
 ### API requests
 
@@ -315,7 +320,7 @@ $ toggl list profile --json
 ]
 ```
 
-Note: `toggl list profile` ignores the `-n` limit and date filters.
+Note: `toggl list profile` ignores the `-n` limit.
 
 ### Shell completions
 

@@ -68,6 +68,26 @@ fn profile_examples_parse_without_accessing_credentials() {
     }
 }
 
+#[test]
+fn list_help_explains_date_scope_and_single_day_ranges() {
+    for args in [
+        &["list", "--help"][..],
+        &["list", "time-entry", "--help"],
+        &["help", "list", "time-entry"],
+        &["list", "help", "time-entry"],
+    ] {
+        let output = binary().args(args).output().unwrap();
+        assert!(output.status.success(), "{args:?}");
+        let help = String::from_utf8(output.stdout).unwrap();
+        assert!(help.contains("only to time entries"), "{help}");
+        assert!(help.contains("--until to the following day"), "{help}");
+        assert!(
+            help.contains("toggl list --since 2026-12-09 --until 2026-12-10 time-entry"),
+            "{help}"
+        );
+    }
+}
+
 #[cfg(unix)]
 mod isolated_config {
     use super::*;
@@ -147,6 +167,51 @@ mod isolated_config {
             assert!(stderr.contains(expected), "{args:?}: {stderr}");
             assert!(!sandbox.root.join("TEMPLATE_RAN").exists());
         }
+    }
+
+    #[test]
+    fn invalid_list_filters_fail_before_profile_resolution() {
+        let sandbox = Sandbox::new("invalid = [");
+        let check = |args: &[&str], expected: &str| {
+            let output = sandbox
+                .command()
+                .args(["list", "--json"])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(!output.status.success(), "{args:?}");
+            assert!(output.stdout.is_empty(), "{args:?}");
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(stderr.contains(expected), "{args:?}: {stderr}");
+        };
+        for entity in ["project", "tag", "task", "profile"] {
+            for flag in ["--since", "--until"] {
+                check(
+                    &[flag, "2026-12-09", entity],
+                    "only supported for time entries",
+                );
+            }
+        }
+        check(&["--since", "2026-02-29"], "--since");
+        check(&["--until", "not-a-date"], "--until");
+        check(
+            &["--since", "2026-11-20&injected=1", "--until", "2026-11-21"],
+            "--since",
+        );
+        check(
+            &["--since", "2026-12-09", "--until", "2026-12-09"],
+            "following day",
+        );
+        check(
+            &[
+                "--since",
+                "2026-12-09",
+                "--until",
+                "2026-12-08",
+                "time-entry",
+            ],
+            "--until must be later than --since",
+        );
     }
 
     #[test]

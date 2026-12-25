@@ -374,18 +374,17 @@ async fn since_alone_includes_today() {
 }
 
 #[tokio::test]
-async fn invalid_single_dates_fail_before_fetching_entries_or_metadata() {
-    for (flag, value) in [
-        ("--since", "2026-02-29"),
-        ("--since", "9999-12-31"),
-        ("--until", "not-a-date"),
-        ("--until", "9999-12-31"),
-    ] {
+async fn out_of_range_single_dates_fail_before_fetching_entries_or_metadata() {
+    for flag in ["--since", "--until"] {
         let mut server = Server::start(0, |_| (200, "[]")).await;
         let mut output = Vec::new();
-        let error = list(server.client(), &[flag, value, "--json"], &mut output)
-            .await
-            .unwrap_err();
+        let error = list(
+            server.client(),
+            &[flag, "9999-12-31", "--json"],
+            &mut output,
+        )
+        .await
+        .unwrap_err();
         assert!(error.to_string().contains(flag), "{error}");
         assert!(output.is_empty());
         server.finish().await;
