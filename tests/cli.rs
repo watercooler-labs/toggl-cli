@@ -37,7 +37,15 @@ fn help_explains_what_happens_without_arguments() {
             &["start", "--help"],
             &["configured defaults", "-i for interactive mode"],
         ),
-        (&["continue", "--help"], &["first stopped entry"]),
+        (
+            &["continue", "--help"],
+            &[
+                "first stopped entry",
+                "relative start time",
+                "--verbose",
+                "requires --interactive",
+            ],
+        ),
         (&["delete", "--help"], &["toggl list -v"]),
         (
             &["edit", "--help"],

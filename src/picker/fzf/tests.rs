@@ -1,14 +1,21 @@
 use super::*;
 use crate::models::{Project, TimeEntry};
 use crate::picker::PickableItemKind;
+use crate::time_entry_rows::TimeEntryRows;
 
 fn time_entry(id: i64, description: &str, tags: &[&str]) -> PickableItem {
-    PickableItem::from_time_entry(TimeEntry {
-        id,
-        description: description.into(),
-        tags: tags.iter().map(|tag| (*tag).into()).collect(),
-        ..TimeEntry::default()
-    })
+    PickableItem::from_time_entry(
+        &TimeEntry {
+            id,
+            description: description.into(),
+            tags: tags.iter().map(|tag| (*tag).into()).collect(),
+            start: "2026-01-01T12:00:00Z".parse().unwrap(),
+            stop: Some("2026-01-01T12:30:00Z".parse().unwrap()),
+            duration: 1800,
+            ..TimeEntry::default()
+        },
+        &TimeEntryRows::new(false, false),
+    )
 }
 
 fn project(id: i64, name: &str) -> PickableItem {
@@ -20,11 +27,15 @@ fn project(id: i64, name: &str) -> PickableItem {
 }
 
 #[test]
-fn from_time_entry_without_tags_preserves_trailing_space() {
+fn time_entry_shows_duration_and_relative_start_without_the_id() {
     let items = [time_entry(42, "smoke unique-name", &[])];
-    assert_eq!(items[0].formatted, "  smoke unique-name - No Project ");
+    assert!(items[0]
+        .formatted
+        .starts_with("[0:30:00]  –  smoke unique-name"));
+    assert!(items[0].formatted.contains('·'));
+    assert!(!items[0].formatted.contains("ID "));
     let input = format_as_fzf_input(&items).unwrap();
-    assert_eq!(input, "0\t  smoke unique-name - No Project \0");
+    assert_eq!(input, format!("0\t{}\0", items[0].formatted));
     let selected = selection_from_output(Some(0), input.as_bytes(), &items).unwrap();
     assert_eq!(selected.id, 42);
     assert!(matches!(selected.kind, PickableItemKind::TimeEntry));
@@ -33,13 +44,22 @@ fn from_time_entry_without_tags_preserves_trailing_space() {
 #[test]
 fn from_time_entry_with_tags_and_description_whitespace_round_trips() {
     let items = [time_entry(43, " \tfirst\nsecond  ", &["one", "two"])];
-    assert_eq!(
-        items[0].formatted,
-        "   \tfirst\nsecond   - No Project [one, two]"
-    );
+    assert!(items[0].formatted.contains("\tfirst second"));
+    assert!(items[0].formatted.contains("[one, two]"));
+    assert!(!items[0].formatted.contains('\n'));
     let input = format_as_fzf_input(&items).unwrap();
     let selected = selection_from_output(Some(0), input.as_bytes(), &items).unwrap();
     assert_eq!(selected.id, 43);
+}
+
+#[test]
+fn identical_time_entry_rows_keep_distinct_ids() {
+    let items = [time_entry(41, "Review", &[]), time_entry(42, "Review", &[])];
+    assert_eq!(items[0].formatted, items[1].formatted);
+    let input = format_as_fzf_input(&items).unwrap();
+    let second = input.split_inclusive('\0').nth(1).unwrap();
+    let selected = selection_from_output(Some(0), second.as_bytes(), &items).unwrap();
+    assert_eq!(selected.id, 42);
 }
 
 #[test]

@@ -154,6 +154,20 @@ for machine-readable `start` and `stop` timestamps in UTC:
 toggl list --since 2026-12-09 --until 2026-12-10 time-entry --json
 ```
 
+### Continue a time entry
+
+`toggl continue` resumes the first stopped entry in your history. To choose a
+specific entry, use `-i` (`--interactive`). The picker shows the same rows as
+`toggl list`, including duration and relative start time. Add `-v` (`--verbose`)
+to distinguish repeated entries by their local start and stop times and IDs.
+
+```shell
+toggl continue -i    # Choose from recent entries
+toggl continue -iv   # Show exact times and IDs in the picker
+```
+
+Cancelling the picker leaves the running timer untouched.
+
 ### API requests
 
 Project/task lists fetch only the metadata needed for their output, not time-entry

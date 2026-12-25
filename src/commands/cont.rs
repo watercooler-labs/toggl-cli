@@ -3,6 +3,7 @@ use crate::api::models::NetworkTimeEntry;
 use crate::commands::stop::stop_current_timer;
 use crate::models::ResultWithDefaultError;
 use crate::picker::{ItemPicker, PickableItem};
+use crate::time_entry_rows::TimeEntryRows;
 use colored::Colorize;
 use jiff::Timestamp;
 
@@ -12,6 +13,7 @@ impl ContinueCommand {
     pub async fn execute(
         api_client: impl ApiClient,
         picker: Option<Box<dyn ItemPicker>>,
+        verbose: bool,
     ) -> ResultWithDefaultError<()> {
         let context = api_client.get_timer_context().await?;
         let history = api_client.get_time_entry_history().await?;
@@ -23,9 +25,12 @@ impl ContinueCommand {
         let time_entry_to_continue = match picker {
             None => get_first_stopped_time_entry(history),
             Some(picker) => {
+                let rows = TimeEntryRows::new(verbose, history.iter().any(|entry| entry.billable));
                 let items = history
                     .iter()
-                    .map(|entry| PickableItem::from_time_entry(context.hydrate_time_entry(entry)))
+                    .map(|entry| {
+                        PickableItem::from_time_entry(&context.hydrate_time_entry(entry), &rows)
+                    })
                     .collect();
                 let picked_key = picker.pick(items)?;
                 Some(
@@ -117,7 +122,7 @@ mod tests {
                 .times(1)
                 .returning(|| Ok(vec![TimeEntry::default().into()]));
             let picker = interactive.then(|| Box::new(CancelPicker) as Box<dyn ItemPicker>);
-            let result = ContinueCommand::execute(client, picker).await;
+            let result = ContinueCommand::execute(client, picker, false).await;
             assert_eq!(result.is_err(), interactive);
         }
     }
@@ -179,6 +184,6 @@ mod tests {
             .in_sequence(&mut sequence)
             .withf(|entry| entry.description == "resume me" && entry.duration < 0)
             .returning(|_| Ok(3));
-        ContinueCommand::execute(client, None).await.unwrap();
+        ContinueCommand::execute(client, None, false).await.unwrap();
     }
 }

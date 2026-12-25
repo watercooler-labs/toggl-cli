@@ -4,11 +4,8 @@ mod skim;
 
 use std::fmt::Display;
 
-use crate::constants;
-use crate::models;
-use crate::models::Project;
-use crate::models::Task;
-use models::{ResultWithDefaultError, TimeEntry};
+use crate::models::{Project, ResultWithDefaultError, Task, TimeEntry};
+use crate::time_entry_rows::TimeEntryRows;
 
 #[derive(Clone)]
 pub struct PickableItemKey {
@@ -44,24 +41,13 @@ impl Display for PickableItemKey {
 }
 
 impl PickableItem {
-    pub fn from_time_entry(time_entry: TimeEntry) -> PickableItem {
-        let formatted_time_entry = format!(
-            "{} {} - {} {}",
-            if time_entry.billable { "$" } else { " " },
-            time_entry.get_description(),
-            match time_entry.project.clone() {
-                Some(p) => p.name,
-                None => constants::NO_PROJECT.to_string(),
-            },
-            time_entry.get_display_tags()
-        );
-
+    pub fn from_time_entry(time_entry: &TimeEntry, rows: &TimeEntryRows) -> PickableItem {
         PickableItem {
             key: PickableItemKey {
                 id: time_entry.id,
                 kind: PickableItemKind::TimeEntry,
             },
-            formatted: formatted_time_entry,
+            formatted: rows.render(time_entry),
         }
     }
 
@@ -121,4 +107,57 @@ pub fn get_picker(force_fzf: bool) -> Box<dyn ItemPicker> {
 #[cfg(not(unix))]
 pub fn get_picker(_force_fzf: bool) -> Box<dyn ItemPicker> {
     Box::new(fzf::FzfPicker)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        api::client::MockApiClient, commands::cont::ContinueCommand, error::PickerError,
+        test_support,
+    };
+
+    struct InspectHistory {
+        verbose: bool,
+    }
+
+    impl ItemPicker for InspectHistory {
+        fn pick(&self, items: Vec<PickableItem>) -> ResultWithDefaultError<PickableItemKey> {
+            assert_eq!(items.len(), 1);
+            let row = &items[0].formatted;
+            assert!(row.starts_with("[0:30:00]  –  Review @"), "{row}");
+            assert!(row.contains("alpha"), "{row}");
+            assert_eq!(row.contains("ID 4200000001"), self.verbose, "{row}");
+            assert_eq!(row.contains('→'), self.verbose, "{row}");
+            Err(Box::new(PickerError::Cancelled))
+        }
+    }
+
+    #[tokio::test]
+    async fn continue_uses_the_requested_history_format_before_stopping_anything() {
+        for verbose in [false, true] {
+            let mut client = MockApiClient::new();
+            client
+                .expect_get_timer_context()
+                .once()
+                .returning(|| Ok(test_support::timer_context()));
+            client.expect_get_time_entry_history().once().returning(|| {
+                let entry = TimeEntry {
+                    id: 4_200_000_001,
+                    description: "Review".into(),
+                    project: Some(test_support::entities().projects[&1].clone()),
+                    start: "2026-01-01T12:00:00Z".parse().unwrap(),
+                    stop: Some("2026-01-01T12:30:00Z".parse().unwrap()),
+                    duration: 1800,
+                    ..TimeEntry::default()
+                };
+                Ok(vec![entry.into()])
+            });
+            let picker = Box::new(InspectHistory { verbose });
+            let err = ContinueCommand::execute(client, Some(picker), verbose)
+                .await
+                .unwrap_err();
+            assert!(matches!(err.downcast_ref(), Some(PickerError::Cancelled)));
+        }
+    }
 }

@@ -167,9 +167,12 @@ pub enum Command {
     },
     /// Resume the first stopped entry in your history
     Continue {
-        /// Choose a time entry from your history instead
+        /// Pick an entry by duration, description and relative start time
         #[arg(short, long)]
         interactive: bool,
+        /// Show local start and stop times and entry IDs in the picker (requires --interactive)
+        #[arg(short, long, requires = "interactive")]
+        verbose: bool,
     },
     /// Create a new project in your workspace
     CreateProject {
@@ -357,6 +360,27 @@ mod tests {
                 command: CacheCommand::Clear
             })
         ));
+    }
+
+    #[test]
+    fn verbose_continue_requires_interactive_selection() {
+        for flags in [vec!["-iv"], vec!["--verbose", "--interactive"]] {
+            let args = CommandLineArguments::try_parse_from(
+                ["toggl", "continue"].into_iter().chain(flags),
+            )
+            .unwrap();
+            assert!(matches!(
+                args.cmd,
+                Some(Command::Continue {
+                    interactive: true,
+                    verbose: true
+                })
+            ));
+        }
+        let err =
+            CommandLineArguments::try_parse_from(["toggl", "continue", "--verbose"]).unwrap_err();
+        assert_eq!(err.kind(), clap::error::ErrorKind::MissingRequiredArgument);
+        assert!(err.to_string().contains("--interactive"));
     }
 
     #[test]

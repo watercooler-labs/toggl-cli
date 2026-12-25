@@ -10,6 +10,7 @@ mod parcel;
 mod picker;
 #[cfg(test)]
 mod test_support;
+mod time_entry_rows;
 mod utilities;
 
 use api::cache::{CacheMode, CacheOptions, MetadataCache};
@@ -171,9 +172,16 @@ async fn execute_subcommand(args: CommandLineArguments) -> ResultWithDefaultErro
                 .await?
             }
 
-            Continue { interactive } => {
-                let picker = if interactive { Some(picker) } else { None };
-                ContinueCommand::execute(get_default_api_client()?, picker).await?
+            Continue {
+                interactive,
+                verbose,
+            } => {
+                ContinueCommand::execute(
+                    get_default_api_client()?,
+                    interactive.then_some(picker),
+                    verbose,
+                )
+                .await?
             }
 
             List(list) => {

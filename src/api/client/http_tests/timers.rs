@@ -141,7 +141,7 @@ async fn start_cold_requests_recheck_current_after_picker_and_only_patch_stop() 
 #[tokio::test]
 async fn continue_cold_requests_use_dedicated_history_and_preserve_unhydrated_ids() {
     for running in [false, true] {
-        for interactive in [false, true] {
+        for (interactive, verbose) in [(false, false), (true, false), (true, true)] {
             let selected = Arc::new(AtomicBool::new(false));
             let observed = selected.clone();
             let mut server = Server::start(if running { 5 } else { 4 }, move |request| {
@@ -193,7 +193,7 @@ async fn continue_cold_requests_use_dedicated_history_and_preserve_unhydrated_id
                     },
                 }) as Box<dyn ItemPicker>
             });
-            ContinueCommand::execute(server.client(), picker)
+            ContinueCommand::execute(server.client(), picker, verbose)
                 .await
                 .unwrap();
             let requests = server.finish().await;
@@ -281,6 +281,7 @@ async fn continue_empty_running_only_and_cancelled_history_never_stop() {
         let result = ContinueCommand::execute(
             server.client(),
             (case == "cancel").then(|| Box::new(CancelPicker) as Box<dyn ItemPicker>),
+            false,
         )
         .await;
         assert_eq!(result.is_err(), case == "cancel");
@@ -370,7 +371,7 @@ async fn start_and_continue_propagate_http_failures_and_never_create_after_faile
                 )
                 .await
             } else {
-                ContinueCommand::execute(server.client(), None).await
+                ContinueCommand::execute(server.client(), None, false).await
             };
             assert!(result.unwrap_err().to_string().contains("HTTP 503"));
             let requests = server.finish().await;
