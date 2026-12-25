@@ -27,6 +27,7 @@ use arguments::Command::DeleteProject;
 use arguments::Command::DeleteTag;
 use arguments::Command::Edit;
 use arguments::Command::List;
+use arguments::Command::Log;
 use arguments::Command::Logout;
 use arguments::Command::RenameProject;
 use arguments::Command::RenameTag;
@@ -46,6 +47,7 @@ use commands::delete_project::DeleteProjectCommand;
 use commands::delete_tag::DeleteTagCommand;
 use commands::edit::EditCommand;
 use commands::list::ListCommand;
+use commands::log::LogCommand;
 use commands::profiles::ProfilesListCommand;
 use commands::rename_project::RenameProjectCommand;
 use commands::rename_tag::RenameTagCommand;
@@ -185,6 +187,16 @@ async fn execute_subcommand(args: CommandLineArguments) -> ResultWithDefaultErro
 
             Start { interactive, entry } => {
                 StartCommand::execute(get_default_api_client()?, picker, entry, interactive).await?
+            }
+
+            Log {
+                duration,
+                start,
+                entry,
+            } => {
+                let log =
+                    LogCommand::new(entry, &duration, start.as_deref(), jiff::Timestamp::now())?;
+                log.execute(get_default_api_client()?).await?
             }
 
             CreateProject { name, color } => {

@@ -85,6 +85,32 @@ The CLI stores the API token in your operating system's keychain using [keyring-
 > set. You don't need to run the `auth` command if you have the environment
 > variable set.
 
+### Log a completed time entry
+
+Use `toggl log` to record time you've already spent. It doesn't prompt or
+stop a running timer. Without `--start`, the entry ends now.
+
+```shell
+# Log the last 30 minutes
+toggl log "Reviewing PRs" --duration 30m -p "OSS Product"
+
+# Start two hours ago and finish 45 minutes ago
+toggl log "Planning" -d 1h15m --start -2h
+
+# Use an exact start time with a UTC offset or Z
+toggl log "Code review" -d 30m --start 2026-12-12T00:45:50Z -t review oss
+```
+
+`--duration` must be positive. Use whole seconds for durations and negative
+start offsets. An explicit start can also be an RFC3339 timestamp. The entry
+must end at or before the current time.
+
+Like `toggl start`, `log` uses directory and branch templates from `toggl config`
+and accepts a description, `--project`, `--task`, `--tags`, and `--billable`.
+The project determines the workspace. Without a project, `log` uses the
+configured workspace or your account default. Ambiguous project names and
+projects outside the configured workspace are rejected before creating an entry.
+
 ### List time entries by date
 
 `--since` and `--until` filter time entries by their start date (`YYYY-MM-DD`).
@@ -327,6 +353,7 @@ Commands:
   auth            Authenticate with the Toggl API. Find your API token at https://track.toggl.com/profile#api-token
   logout          Clear stored credentials
   start           Start a new time entry, call with no arguments to start in interactive mode
+  log             Log a completed time entry without interrupting the running timer
   continue
   create-project  Create a new project in your workspace
   delete-project  Delete a project from your workspace by name

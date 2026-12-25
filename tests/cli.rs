@@ -77,6 +77,40 @@ mod isolated_config {
     }
 
     #[test]
+    fn invalid_log_arguments_fail_before_loading_templates_or_contacting_toggl() {
+        let sandbox = Sandbox::new("['*']\ndescription = '{{$ touch TEMPLATE_RAN}}'\n");
+        for (args, expected) in [
+            (vec![], "--duration"),
+            (vec!["-d", "0s"], "--duration"),
+            (vec!["--duration=-30m"], "--duration"),
+            (vec!["-d", "1.5s"], "--duration"),
+            (vec!["-d", "bad"], "--duration"),
+            (vec!["-d", "9223372036854775807s"], "--duration"),
+            (vec!["-d", "30m", "--start", "yesterday"], "--start"),
+            (vec!["-d", "30m", "--start", "2h"], "--start"),
+            (vec!["-d", "30m", "--start", "-15m"], "future"),
+            (
+                vec!["-d", "30m", "--start", "2099-01-01T00:00:00Z"],
+                "future",
+            ),
+            (vec!["-d", "30m", "--task", "Task"], "--project"),
+            (vec!["-d", "30m", "--interactive"], "--interactive"),
+        ] {
+            let output = sandbox
+                .command()
+                .args(["--proxy", "http://127.0.0.1:1", "log"])
+                .args(&args)
+                .output()
+                .unwrap();
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(!output.status.success(), "{args:?}");
+            assert!(output.stdout.is_empty());
+            assert!(stderr.contains(expected), "{args:?}: {stderr}");
+            assert!(!sandbox.root.join("TEMPLATE_RAN").exists());
+        }
+    }
+
+    #[test]
     fn conflicting_cache_flags_are_rejected_across_command_levels() {
         let sandbox = Sandbox::new("invalid = [");
         for args in [

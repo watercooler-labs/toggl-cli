@@ -116,6 +116,17 @@ pub enum Command {
         #[command(flatten)]
         entry: EntryArgs,
     },
+    /// Log a completed time entry without interrupting the running timer
+    Log {
+        /// Time spent, e.g. 30m or 1h15m (positive, whole seconds)
+        #[arg(short, long)]
+        duration: String,
+        /// Start at a negative offset (e.g. -2h) or RFC3339 timestamp; omit to end now
+        #[arg(long, allow_hyphen_values = true)]
+        start: Option<String>,
+        #[command(flatten)]
+        entry: EntryArgs,
+    },
     Continue {
         #[arg(short, long)]
         interactive: bool,

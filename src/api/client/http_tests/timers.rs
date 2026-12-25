@@ -12,6 +12,8 @@ use std::sync::{
     Arc,
 };
 
+mod log;
+
 fn bootstrap() -> Value {
     json!({
         "api_token": "must-not-be-retained",
