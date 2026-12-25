@@ -15,6 +15,45 @@ fn subcommands_keep_the_version_flag() {
 }
 
 #[test]
+fn help_explains_what_happens_without_arguments() {
+    let cases: &[(&[&str], &[&str])] = &[
+        (&["--help"], &["Show the running time entry (default)"]),
+        (&["help", "list"], &["List time entries (default)"]),
+        (&["list", "--help"], &["List time entries (default)"]),
+        (
+            &["config", "--help"],
+            &["With no arguments, show all settings"],
+        ),
+        (
+            &["logout", "--help"],
+            &[
+                "Without --profile",
+                "TOGGL_PROFILE",
+                "'default' profile",
+                "TOGGL_API_TOKEN",
+            ],
+        ),
+        (
+            &["start", "--help"],
+            &["configured defaults", "-i for interactive mode"],
+        ),
+        (&["continue", "--help"], &["first stopped entry"]),
+        (
+            &["edit", "--help"],
+            &["running entry", "latest stopped entry"],
+        ),
+    ];
+    for &(args, expected) in cases {
+        let output = binary().args(args).output().unwrap();
+        assert!(output.status.success(), "{args:?}");
+        let help = String::from_utf8(output.stdout).unwrap();
+        for phrase in expected {
+            assert!(help.contains(phrase), "{args:?} missing {phrase:?}: {help}");
+        }
+    }
+}
+
+#[test]
 fn profile_examples_parse_without_accessing_credentials() {
     for subcommand in ["auth", "logout"] {
         let output = binary()

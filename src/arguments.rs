@@ -8,7 +8,7 @@ use clap_complete::Shell;
     name = "toggl",
     version,
     propagate_version = true,
-    about = "Toggl command line app."
+    about = "Track time with Toggl. Without a command, show the running time entry."
 )]
 pub struct CommandLineArguments {
     #[command(subcommand)]
@@ -56,6 +56,7 @@ pub struct EntryArgs {
     /// Exact name of the task you want the time entry to be associated with, requires --project
     #[arg(long, requires = "project")]
     pub task: Option<String>,
+    /// Mark the time entry as billable
     #[arg(short, long)]
     pub billable: bool,
 }
@@ -67,8 +68,11 @@ pub enum Command {
         #[command(subcommand)]
         command: CacheCommand,
     },
+    /// Show the running time entry (default)
     Current,
+    /// List time entries unless another resource is specified
     List {
+        /// Limit results (default: all returned by Toggl; ignored for profiles)
         #[arg(short, long)]
         number: Option<usize>,
         /// Output in JSON format
@@ -83,7 +87,9 @@ pub enum Command {
         #[command(subcommand)]
         entity: Option<Entity>,
     },
+    /// Show the running time entry (same as 'current')
     Running,
+    /// Stop the running time entry
     Stop,
     /// Issue a raw request against the Toggl API and print the JSON response
     Api {
@@ -107,10 +113,16 @@ pub enum Command {
         /// API token (omit to be prompted)
         api_token: Option<String>,
     },
-    /// Clear stored credentials
+    /// Clear the selected profile's stored token and cached metadata
+    ///
+    /// Without --profile, check TOGGL_PROFILE, then the directory configuration.
+    /// If neither selects a profile, use the 'default' profile.
+    ///
+    /// If the token comes from TOGGL_API_TOKEN, unset it instead of logging out.
     Logout,
-    /// Start a new time entry, call with no arguments to start in interactive mode
+    /// Start a time entry using configured defaults (use -i for interactive mode)
     Start {
+        /// Prompt for project or task selection and billable status as needed
         #[arg(short, long)]
         interactive: bool,
         #[command(flatten)]
@@ -127,7 +139,9 @@ pub enum Command {
         #[command(flatten)]
         entry: EntryArgs,
     },
+    /// Resume the first stopped entry in your history
     Continue {
+        /// Choose a time entry from your history instead
         #[arg(short, long)]
         interactive: bool,
     },
@@ -168,9 +182,9 @@ pub enum Command {
         /// New name for the tag
         new_name: String,
     },
-    /// Edit a time entry, opens it in $EDITOR when no edit flags are given
+    /// Edit a time entry (without edit flags, open $VISUAL, $EDITOR, or vim)
     Edit {
-        /// ID of the time entry to edit (omit to edit the currently running entry)
+        /// Time entry ID (default: the running entry, otherwise the latest stopped entry)
         id: Option<i64>,
         /// New description
         #[arg(short, long)]
@@ -193,9 +207,12 @@ pub enum Command {
         /// ID of the time entry to delete
         id: i64,
     },
-    /// Manage auto-tracking configuration
+    /// Show or manage the auto-tracking configuration for this directory
+    ///
+    /// With no arguments, show all settings from the nearest configuration.
+    /// Use 'toggl config active' to show only the matching settings.
     Config {
-        /// Edit the configuration file in $EDITOR, defaults to vim
+        /// Edit the configuration file using $VISUAL, $EDITOR, or vim, in that order
         #[arg(short, long)]
         edit: bool,
         /// Delete the configuration file
@@ -223,11 +240,13 @@ pub enum CacheCommand {
 
 #[derive(Debug, Subcommand)]
 pub enum Entity {
+    /// List projects
     Project {
         /// Output in JSON format
         #[arg(short, long)]
         json: bool,
     },
+    /// List time entries (default)
     #[command(
         after_help = "To filter by date, put --since or --until before time-entry. See 'toggl list --help'."
     )]
@@ -236,11 +255,13 @@ pub enum Entity {
         #[arg(short, long)]
         json: bool,
     },
+    /// List tags in the default workspace
     Tag {
         /// Output in JSON format
         #[arg(short, long)]
         json: bool,
     },
+    /// List tasks across projects
     Task {
         /// Output in JSON format
         #[arg(short, long)]

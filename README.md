@@ -339,31 +339,31 @@ Run the `help` command to see a list of available commands.
 
 ```shell
 $ toggl help
-Toggl command line app.
+Track time with Toggl. Without a command, show the running time entry.
 
 Usage: toggl [OPTIONS] [COMMAND]
 
 Commands:
   cache           Manage metadata cached for the selected account
-  current
-  list
-  running
-  stop
+  current         Show the running time entry (default)
+  list            List time entries unless another resource is specified
+  running         Show the running time entry (same as 'current')
+  stop            Stop the running time entry
   api             Issue a raw request against the Toggl API and print the JSON response
   auth            Authenticate with the Toggl API. Find your API token at https://track.toggl.com/profile#api-token
-  logout          Clear stored credentials
-  start           Start a new time entry, call with no arguments to start in interactive mode
+  logout          Clear the selected profile's stored token and cached metadata
+  start           Start a time entry using configured defaults (use -i for interactive mode)
   log             Log a completed time entry without interrupting the running timer
-  continue
+  continue        Resume the first stopped entry in your history
   create-project  Create a new project in your workspace
   delete-project  Delete a project from your workspace by name
   rename-project  Rename a project in your workspace
   create-tag      Create a new tag in your workspace
   delete-tag      Delete a tag from your workspace by name
   rename-tag      Rename a tag in your workspace
-  edit            Edit a time entry, opens it in $EDITOR when no edit flags are given
+  edit            Edit a time entry (without edit flags, open $VISUAL, $EDITOR, or vim)
   delete          Delete a time entry by ID
-  config          Manage auto-tracking configuration
+  config          Show or manage the auto-tracking configuration for this directory
   completions     Create tab-completion scripts
   help            Print this message or the help of the given subcommand(s)
 
@@ -384,7 +384,7 @@ You can also run the `help` command on a specific subcommand.
 
 ```shell
 $ toggl help start
-Start a new time entry, call with no arguments to start in interactive mode
+Start a time entry using configured defaults (use -i for interactive mode)
 
 Usage: toggl start [OPTIONS] [DESCRIPTION]
 
@@ -392,11 +392,11 @@ Arguments:
   [DESCRIPTION]  Description of the time entry
 
 Options:
-  -i, --interactive
+  -i, --interactive            Prompt for project or task selection and billable status as needed
   -p, --project <PROJECT>      Exact name of the project you want the time entry to be associated with
   -t, --tags [<TAGS>...]       Space separated list of tags to associate with the time entry, e.g. 'tag1 tag2 tag3'
       --task <TASK>            Exact name of the task you want the time entry to be associated with, requires --project
-  -b, --billable
+  -b, --billable               Mark the time entry as billable
       --profile <PROFILE>      Profile name for API token (e.g. 'work', 'personal')
       --refresh                Refresh metadata once per resource during this invocation
       --no-cache               Bypass metadata cache reads and fills (writes still invalidate old data)
