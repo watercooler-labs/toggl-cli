@@ -85,6 +85,22 @@ The CLI stores the API token in your operating system's keychain using [keyring-
 > set. You don't need to run the `auth` command if you have the environment
 > variable set.
 
+### List time entries by date
+
+`--since` and `--until` filter time entries by their start date (`YYYY-MM-DD`).
+Put the flags before the optional `time-entry` subcommand. They don't apply to
+projects, tasks, tags, or profiles.
+
+```shell
+toggl list --since 2026-12-12                     # Dec 12 through today (UTC)
+toggl list --until 2026-12-09                     # Latest entries through Dec 9
+toggl list --since 2026-12-09 --until 2026-12-10  # Dec 9 only
+```
+
+Used alone, `--until` includes the named day. With both flags, the range starts
+on `--since` and stops **before** `--until`. To list a single day, use the
+following day as the end date.
+
 ### API requests
 
 Project/task lists fetch only the metadata needed for their output, not time-entry
@@ -273,8 +289,7 @@ $ toggl list profile --json
 ]
 ```
 
-Note: `toggl list profile` ignores the date filters (`--since`,
-`--until`) and the `-n` limit, which apply only to the other entities.
+Note: `toggl list profile` ignores the `-n` limit and date filters.
 
 ### Shell completions
 

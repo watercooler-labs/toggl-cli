@@ -57,11 +57,11 @@ pub enum Command {
         /// Output in JSON format
         #[arg(short, long)]
         json: bool,
-        /// Filter entries starting on or after this date (YYYY-MM-DD)
-        #[arg(long)]
+        /// Include time entries from this date through today (UTC) unless --until is set
+        #[arg(long, value_name = "YYYY-MM-DD")]
         since: Option<String>,
-        /// Filter entries starting on or before this date (YYYY-MM-DD)
-        #[arg(long)]
+        /// End date for time entries (inclusive alone, exclusive with --since)
+        #[arg(long, value_name = "YYYY-MM-DD")]
         until: Option<String>,
         #[command(subcommand)]
         entity: Option<Entity>,
@@ -211,6 +211,9 @@ pub enum Entity {
         #[arg(short, long)]
         json: bool,
     },
+    #[command(
+        after_help = "To filter by date, put --since or --until before time-entry. See 'toggl list --help'."
+    )]
     TimeEntry {
         /// Output in JSON format
         #[arg(short, long)]
