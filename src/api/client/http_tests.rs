@@ -225,13 +225,16 @@ async fn filtered_fetch_failures_propagate_and_dates_are_encoded() {
     .await;
     assert!(server
         .client()
-        .get_time_entries_filtered(Some("2026-11-20&injected=1".into()), None)
+        .get_time_entries_filtered(
+            Some("2026-11-20&injected=1".into()),
+            Some("2026-11-21".into()),
+        )
         .await
         .is_err());
     let requests = server.finish().await;
-    assert!(requests
-        .iter()
-        .any(|r| r.starts_with("GET /me/time_entries?start_date=2026-11-20%26injected%3D1 ")));
+    assert!(requests.iter().any(|r| r.starts_with(
+        "GET /me/time_entries?start_date=2026-11-20%26injected%3D1&end_date=2026-11-21 "
+    )));
 }
 
 #[tokio::test]

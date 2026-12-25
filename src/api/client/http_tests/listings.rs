@@ -307,7 +307,7 @@ async fn narrow_metadata_reads_retain_unresolved_association_ids() {
 }
 
 #[tokio::test]
-async fn time_entry_listing_keeps_existing_fetch_paths() {
+async fn time_entry_listing_uses_paired_dates_or_before() {
     for (args, paths) in [
         (
             vec!["--json"],
@@ -320,9 +320,18 @@ async fn time_entry_listing_keeps_existing_fetch_paths() {
             ],
         ),
         (
-            vec!["--json", "--since", "2026-01-02"],
+            vec!["--json", "--since", "2026-01-02", "--until", "2026-01-05"],
             vec![
-                "/me/time_entries?start_date=2026-01-02",
+                "/me/time_entries?start_date=2026-01-02&end_date=2026-01-05",
+                "/me/projects",
+                "/me/tasks",
+                "/me/clients",
+            ],
+        ),
+        (
+            vec!["--until", "2024-02-29", "time-entry", "--json"],
+            vec![
+                "/me/time_entries?before=2024-03-01",
                 "/me/projects",
                 "/me/tasks",
                 "/me/clients",
@@ -334,5 +343,51 @@ async fn time_entry_listing_keeps_existing_fetch_paths() {
         list(server.client(), &args, &mut output).await.unwrap();
         assert_eq!(output, b"[]\n");
         assert_requests(&mut server, &paths).await;
+    }
+}
+
+#[tokio::test]
+async fn since_alone_includes_today() {
+    let today = || Offset::UTC.to_datetime(Timestamp::now()).date();
+    let start = today();
+    for since in [start.yesterday().unwrap(), start] {
+        let mut server = Server::start(4, |_| (200, "[]")).await;
+        let mut output = Vec::new();
+        let args = ["--since", &since.to_string(), "--json"];
+        list(server.client(), &args, &mut output).await.unwrap();
+        assert_eq!(output, b"[]\n");
+
+        // The command can span UTC midnight.
+        let expected = [start, today()].map(|day| {
+            let end = day.tomorrow().unwrap();
+            format!("GET /me/time_entries?start_date={since}&end_date={end} HTTP/1.1")
+        });
+        let requests = server.finish().await;
+        assert!(
+            requests.iter().any(|request| {
+                let line = request.lines().next().unwrap();
+                expected.iter().any(|e| e == line)
+            }),
+            "{requests:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn invalid_single_dates_fail_before_fetching_entries_or_metadata() {
+    for (flag, value) in [
+        ("--since", "2026-02-29"),
+        ("--since", "9999-12-31"),
+        ("--until", "not-a-date"),
+        ("--until", "9999-12-31"),
+    ] {
+        let mut server = Server::start(0, |_| (200, "[]")).await;
+        let mut output = Vec::new();
+        let error = list(server.client(), &[flag, value, "--json"], &mut output)
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains(flag), "{error}");
+        assert!(output.is_empty());
+        server.finish().await;
     }
 }

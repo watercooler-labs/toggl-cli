@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, io};
 
 use crate::credentials;
 use crate::error;
@@ -12,6 +12,7 @@ use crate::models::Workspace;
 use async_trait::async_trait;
 use base64::{engine::general_purpose, Engine as _};
 use error::ApiError;
+use jiff::{civil::Date, tz::Offset, Timestamp};
 #[cfg(test)]
 use mockall::automock;
 use models::{ResultWithDefaultError, User};
@@ -145,21 +146,52 @@ pub struct V9ApiClient {
     gate: RequestGate,
 }
 
+// Toggl requires start_date and end_date together. Both end_date and the
+// standalone before filter stop at midnight, so include the last day by
+// advancing the cutoff only when we supply it ourselves.
+fn time_entry_params(
+    since: Option<String>,
+    until: Option<String>,
+) -> ResultWithDefaultError<Vec<(&'static str, String)>> {
+    let invalid = |message: String| -> Box<dyn std::error::Error + Send> {
+        Box::new(io::Error::new(io::ErrorKind::InvalidInput, message))
+    };
+    let parse = |flag: &str, value: &str| {
+        Date::strptime("%F", value)
+            .map_err(|_| invalid(format!("{flag} requires a valid date (YYYY-MM-DD)")))
+    };
+    let next_day = |day: Date| {
+        day.tomorrow()
+            .map_err(|_| invalid(format!("--until must be earlier than {day}")))
+    };
+    let (start, end) = match (since, until) {
+        (None, None) => return Ok(vec![]),
+        (Some(start), Some(end)) => (start, end),
+        (Some(start), None) => {
+            let start = parse("--since", &start)?;
+            let today = Offset::UTC.to_datetime(Timestamp::now()).date();
+            if start > today {
+                return Err(invalid(format!(
+                    "--since is after today ({today} UTC); supply --until for a future range"
+                )));
+            }
+            (start.to_string(), next_day(today)?.to_string())
+        }
+        (None, Some(end)) => {
+            let end = parse("--until", &end)?;
+            return Ok(vec![("before", next_day(end)?.to_string())]);
+        }
+    };
+    Ok(vec![("start_date", start), ("end_date", end)])
+}
+
 impl V9ApiClient {
     async fn get_time_entries(
         &self,
-        since: Option<&str>,
-        until: Option<&str>,
+        params: &[(&str, String)],
     ) -> ResultWithDefaultError<Vec<NetworkTimeEntry>> {
         let url = format!("{}/me/time_entries", self.base_url);
-        let mut params = Vec::new();
-        if let Some(since) = since {
-            params.push(("start_date", since));
-        }
-        if let Some(until) = until {
-            params.push(("end_date", until));
-        }
-        self.send(self.http_client.get(url).query(&params)).await
+        self.send(self.http_client.get(url).query(params)).await
     }
 
     async fn get_workspaces(&self) -> ResultWithDefaultError<Vec<NetworkWorkspace>> {
@@ -610,7 +642,7 @@ impl ApiClient for V9ApiClient {
     }
 
     async fn get_time_entry_history(&self) -> ResultWithDefaultError<Vec<NetworkTimeEntry>> {
-        self.get_time_entries(None, None).await
+        self.get_time_entries(&[]).await
     }
 
     async fn get_current_time_entry(&self) -> ResultWithDefaultError<Option<NetworkTimeEntry>> {
@@ -777,8 +809,9 @@ impl ApiClient for V9ApiClient {
         since: Option<String>,
         until: Option<String>,
     ) -> ResultWithDefaultError<Vec<TimeEntry>> {
+        let params = time_entry_params(since, until)?;
         let (network_entries, network_projects, network_tasks, network_clients) = tokio::join!(
-            self.get_time_entries(since.as_deref(), until.as_deref()),
+            self.get_time_entries(&params),
             self.get_projects(),
             self.get_tasks(),
             self.get_clients(),
@@ -864,7 +897,7 @@ impl ApiClient for V9ApiClient {
             network_clients,
             network_workspaces,
         ) = tokio::join!(
-            self.get_time_entries(None, None),
+            self.get_time_entry_history(),
             self.get_projects(),
             self.get_tasks(),
             self.get_clients(),
