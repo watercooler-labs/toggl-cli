@@ -48,7 +48,7 @@ async-trait = "0.1.92"
 httpdate = "1.0.3"
 
 # Models
-jiff = { version = "1.1.0", default-features = false, features = ["std", "serde"] }
+jiff = { version = "1.1.0", default-features = false, features = ["std", "serde", "tz-system", "tzdb-zoneinfo", "tzdb-bundle-platform"] }
 tempfile = "3.27.0"
 
 # For token reading

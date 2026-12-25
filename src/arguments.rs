@@ -4,7 +4,11 @@ use clap::{Parser, Subcommand};
 use clap_complete::Shell;
 use jiff::civil::Date;
 
-const LIST_DATE_HELP: &str = "\
+const LIST_HELP: &str = "\
+Time entries appear in the order returned by Toggl, with relative start times.
+Use --verbose for local start and stop times and the ID you can pass to
+'toggl edit <ID>' or 'toggl delete <ID>'.
+
 Date filters apply only to time entries and use the entry's start date.
 Put the flags before the optional 'time-entry' subcommand.
 
@@ -12,7 +16,7 @@ Put the flags before the optional 'time-entry' subcommand.
 With both flags, the end date is excluded. For one day, set --until to the following day:
   toggl list --since 2026-12-09 --until 2026-12-10 time-entry
 
-Use --json to see start and stop timestamps.";
+Use --json for machine-readable timestamps in UTC.";
 
 fn parse_list_date(value: &str) -> Result<Date, &'static str> {
     Date::strptime("%F", value).map_err(|_| "expected a valid date (YYYY-MM-DD)")
@@ -76,6 +80,27 @@ pub struct EntryArgs {
     pub billable: bool,
 }
 
+#[derive(Debug, Default, clap::Args)]
+pub struct ListArgs {
+    /// Limit results (default: all returned by Toggl; ignored for profiles)
+    #[arg(short, long)]
+    pub number: Option<usize>,
+    /// Output in JSON format
+    #[arg(short, long)]
+    pub json: bool,
+    /// Show local start and stop times and IDs for time entries
+    #[arg(short, long)]
+    pub verbose: bool,
+    /// Include time entries starting on or after this date (through today UTC if used alone)
+    #[arg(long, value_name = "YYYY-MM-DD", value_parser = parse_list_date)]
+    pub since: Option<Date>,
+    /// End date for time entries (inclusive alone, exclusive with --since)
+    #[arg(long, value_name = "YYYY-MM-DD", value_parser = parse_list_date)]
+    pub until: Option<Date>,
+    #[command(subcommand)]
+    pub entity: Option<Entity>,
+}
+
 #[derive(Debug, Subcommand)]
 pub enum Command {
     /// Manage metadata cached for the selected account
@@ -86,23 +111,8 @@ pub enum Command {
     /// Show the running time entry (default)
     Current,
     /// List time entries unless another resource is specified
-    #[command(after_help = LIST_DATE_HELP)]
-    List {
-        /// Limit results (default: all returned by Toggl; ignored for profiles)
-        #[arg(short, long)]
-        number: Option<usize>,
-        /// Output in JSON format
-        #[arg(short, long)]
-        json: bool,
-        /// Include time entries starting on or after this date (through today UTC if used alone)
-        #[arg(long, value_name = "YYYY-MM-DD", value_parser = parse_list_date)]
-        since: Option<Date>,
-        /// End date for time entries (inclusive alone, exclusive with --since)
-        #[arg(long, value_name = "YYYY-MM-DD", value_parser = parse_list_date)]
-        until: Option<Date>,
-        #[command(subcommand)]
-        entity: Option<Entity>,
-    },
+    #[command(after_help = LIST_HELP)]
+    List(ListArgs),
     /// Show the running time entry (same as 'current')
     Running,
     /// Stop the running time entry
@@ -200,7 +210,7 @@ pub enum Command {
     },
     /// Edit a time entry (without edit flags, open $VISUAL, $EDITOR, or vim)
     Edit {
-        /// Time entry ID (default: the running entry, otherwise the latest stopped entry)
+        /// ID from 'toggl list -v' (default: the running entry, otherwise the latest stopped entry)
         id: Option<i64>,
         /// New description
         #[arg(short, long)]
@@ -220,7 +230,7 @@ pub enum Command {
     },
     /// Delete a time entry by ID
     Delete {
-        /// ID of the time entry to delete
+        /// Time entry ID from 'toggl list -v'
         id: i64,
     },
     /// Show or manage the auto-tracking configuration for this directory
@@ -263,11 +273,14 @@ pub enum Entity {
         json: bool,
     },
     /// List time entries (default)
-    #[command(after_help = LIST_DATE_HELP)]
+    #[command(after_help = LIST_HELP)]
     TimeEntry {
         /// Output in JSON format
         #[arg(short, long)]
         json: bool,
+        /// Show local start and stop times and entry IDs
+        #[arg(short, long)]
+        verbose: bool,
     },
     /// List tags in the default workspace
     Tag {

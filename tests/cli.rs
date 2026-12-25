@@ -38,9 +38,10 @@ fn help_explains_what_happens_without_arguments() {
             &["configured defaults", "-i for interactive mode"],
         ),
         (&["continue", "--help"], &["first stopped entry"]),
+        (&["delete", "--help"], &["toggl list -v"]),
         (
             &["edit", "--help"],
-            &["running entry", "latest stopped entry"],
+            &["toggl list -v", "running entry", "latest stopped entry"],
         ),
     ];
     for &(args, expected) in cases {
@@ -69,7 +70,7 @@ fn profile_examples_parse_without_accessing_credentials() {
 }
 
 #[test]
-fn list_help_explains_date_scope_and_single_day_ranges() {
+fn list_help_explains_time_entry_rows_and_date_filters() {
     for args in [
         &["list", "--help"][..],
         &["list", "time-entry", "--help"],
@@ -79,6 +80,11 @@ fn list_help_explains_date_scope_and_single_day_ranges() {
         let output = binary().args(args).output().unwrap();
         assert!(output.status.success(), "{args:?}");
         let help = String::from_utf8(output.stdout).unwrap();
+        assert!(help.contains("toggl edit <ID>"), "{help}");
+        assert!(help.contains("toggl delete <ID>"), "{help}");
+        assert!(help.contains("relative start times"), "{help}");
+        assert!(help.contains("-v, --verbose"), "{help}");
+        assert!(help.contains("local start and stop times"), "{help}");
         assert!(help.contains("only to time entries"), "{help}");
         assert!(help.contains("--until to the following day"), "{help}");
         assert!(
@@ -185,6 +191,10 @@ mod isolated_config {
             assert!(stderr.contains(expected), "{args:?}: {stderr}");
         };
         for entity in ["project", "tag", "task", "profile"] {
+            check(
+                &["--verbose", entity],
+                "--verbose is only supported for time entries",
+            );
             for flag in ["--since", "--until"] {
                 check(
                     &[flag, "2026-12-09", entity],

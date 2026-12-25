@@ -84,21 +84,23 @@ async fn execute_subcommand(args: CommandLineArguments) -> ResultWithDefaultErro
     }
     let command = args.cmd;
     // Profiles take a separate path, so check every list before resolving credentials.
-    if let Some(List {
-        since,
-        until,
-        entity,
-        ..
-    }) = &command
-    {
-        if (since.is_some() || until.is_some())
-            && !matches!(entity, None | Some(arguments::Entity::TimeEntry { .. }))
-        {
-            return Err(Box::new(io::Error::other(
-                "--since and --until are only supported for time entries",
-            )));
+    if let Some(List(list)) = &command {
+        if !matches!(
+            list.entity,
+            None | Some(arguments::Entity::TimeEntry { .. })
+        ) {
+            if list.verbose {
+                return Err(Box::new(io::Error::other(
+                    "--verbose is only supported for time entries",
+                )));
+            }
+            if list.since.is_some() || list.until.is_some() {
+                return Err(Box::new(io::Error::other(
+                    "--since and --until are only supported for time entries",
+                )));
+            }
         }
-        if matches!((since, until), (Some(start), Some(end)) if start >= end) {
+        if matches!((list.since, list.until), (Some(start), Some(end)) if start >= end) {
             return Err(Box::new(io::Error::other(
                 "--until must be later than --since (exclusive end date). For one day, set --until to the following day.",
             )));
@@ -174,31 +176,17 @@ async fn execute_subcommand(args: CommandLineArguments) -> ResultWithDefaultErro
                 ContinueCommand::execute(get_default_api_client()?, picker).await?
             }
 
-            List {
-                number,
-                json,
-                since,
-                until,
-                entity,
-            } => {
-                if let Some(arguments::Entity::Profile { json: entity_json }) = &entity {
+            List(list) => {
+                if let Some(arguments::Entity::Profile { json }) = &list.entity {
                     ProfilesListCommand::execute(
                         resolved_profile.as_deref(),
-                        json || *entity_json,
+                        list.json || *json,
                         args.proxy.clone(),
                         cache_options,
                     )
                     .await?;
                 } else {
-                    ListCommand::execute(
-                        get_default_api_client()?,
-                        number,
-                        json,
-                        since,
-                        until,
-                        entity,
-                    )
-                    .await?
+                    ListCommand::execute(get_default_api_client()?, list).await?
                 }
             }
 

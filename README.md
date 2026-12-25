@@ -67,7 +67,7 @@ You can invoke the binary using the `toggl` command now. Alternatively you can a
 cargo run [command]
 
 
-# To list the last 3 time-entries
+# To list the first 3 time entries returned by Toggl
 cargo run list -n 3
 ```
 
@@ -111,6 +111,28 @@ The project determines the workspace. Without a project, `log` uses the
 configured workspace or your account default. Ambiguous project names and
 projects outside the configured workspace are rejected before creating an entry.
 
+### List time entries
+
+`toggl list` and `toggl list time-entry` show each entry's duration, description
+and how long ago it started. Entries stay in the order returned by Toggl.
+Use `-n` to limit the number shown.
+
+```text
+$ toggl list -n 2
+[0:30:00]  –  Review @OSS  ·  2 hours ago
+[1:30:00]  –  Review @OSS  ·  yesterday
+```
+
+Use `-v` or `--verbose` to see local start and stop times and the ID to pass to
+`toggl edit <ID>` or `toggl delete <ID>`. Entries that cross midnight show both
+dates. Active timers show `running` instead of a stop time.
+
+```text
+$ toggl list -n 2 -v
+[0:30:00]  –  Review @OSS  ·  2026-12-24 08:00 → 08:30  ID 4200000001
+[1:30:00]  –  Review @OSS  ·  2026-12-23 23:00 → 2026-12-24 00:30  ID 4200000000
+```
+
 ### List time entries by date
 
 `--since` and `--until` filter time entries by their start date (`YYYY-MM-DD`).
@@ -125,8 +147,8 @@ toggl list --since 2026-12-09 --until 2026-12-10  # Dec 9 only
 
 Used alone, `--until` includes the named day. With both flags, the range starts
 on `--since` and stops **before** `--until`, so `--until` must be later than
-`--since`. For a single day, use the following day as the end date. Add `--json`
-to check the `start` and `stop` timestamps:
+`--since`. For a single day, use the following day as the end date. Use `--json`
+for machine-readable `start` and `stop` timestamps in UTC:
 
 ```shell
 toggl list --since 2026-12-09 --until 2026-12-10 time-entry --json

@@ -60,17 +60,10 @@ async fn list(
         ["toggl", "list"].into_iter().chain(args.iter().copied()),
     )
     .unwrap();
-    let Some(Command::List {
-        number,
-        json,
-        since,
-        until,
-        entity,
-    }) = args.cmd
-    else {
+    let Some(Command::List(args)) = args.cmd else {
         panic!("expected list command")
     };
-    ListCommand::execute_to(client, number, json, since, until, entity, output).await
+    ListCommand::execute_to(client, args, output).await
 }
 
 async fn assert_requests(server: &mut Server, expected: &[&str]) {
@@ -304,6 +297,82 @@ async fn narrow_metadata_reads_retain_unresolved_association_ids() {
     let clients = client.get_clients().await.unwrap();
     assert_eq!(clients[0].wid, 7);
     assert_requests(&mut server, &["/me/projects", "/me/tasks", "/me/clients"]).await;
+}
+
+#[tokio::test]
+async fn time_entry_listings_identify_recurring_work_without_changing_json_or_order() {
+    let entries = [
+        (
+            4_200_000_001,
+            "2026-01-02T08:00:00Z",
+            "2026-01-02T08:30:00Z",
+        ),
+        (42, "2026-01-02T10:00:00Z", "2026-01-02T10:30:00Z"),
+    ]
+    .map(|(id, start, stop)| TimeEntry {
+        id,
+        description: "Review".into(),
+        workspace_id: 7,
+        start: start.parse().unwrap(),
+        stop: Some(stop.parse().unwrap()),
+        duration: 1800,
+        billable: true,
+        tags: vec!["oss".into()],
+        ..TimeEntry::default()
+    });
+    for (args, requests, limit) in [
+        (vec![], 5, 2),
+        (vec!["--until", "2026-01-02", "time-entry"], 4, 2),
+        (vec!["-v"], 5, 2),
+        (vec!["--verbose", "time-entry"], 5, 2),
+        (
+            vec!["--until", "2026-01-02", "time-entry", "--verbose"],
+            4,
+            2,
+        ),
+        (vec!["-n", "1", "time-entry", "-v"], 5, 1),
+        (vec!["-n", "1", "time-entry"], 5, 1),
+        (vec!["-n", "0"], 5, 0),
+        (vec!["--json"], 5, 2),
+        (vec!["--json", "time-entry", "--verbose"], 5, 2),
+        (
+            vec!["-n", "1", "--until", "2026-01-02", "time-entry", "--json"],
+            4,
+            1,
+        ),
+    ] {
+        let history = serde_json::to_string(&entries.clone().map(NetworkTimeEntry::from)).unwrap();
+        let mut server = Server::start(requests, move |request| {
+            if request.starts_with("GET /me/time_entries") {
+                (200, history.clone())
+            } else {
+                (200, "[]".to_string())
+            }
+        })
+        .await;
+        let mut output = Vec::new();
+        list(server.client(), &args, &mut output).await.unwrap();
+        server.finish().await;
+        let expected = &entries[..limit];
+        if args.contains(&"--json") {
+            let actual: Value = serde_json::from_slice(&output).unwrap();
+            assert_eq!(actual, serde_json::to_value(expected).unwrap());
+        } else {
+            let text = String::from_utf8(output).unwrap();
+            assert_eq!(text.lines().count(), limit);
+            for (row, entry) in text.lines().zip(expected) {
+                assert!(row.starts_with(&entry.to_string()), "{row}");
+                assert!(row.contains('·'), "{row}");
+                if args.contains(&"--verbose") || args.contains(&"-v") {
+                    assert!(row.contains('→'), "{row}");
+                    assert!(row.contains(&format!("ID {}", entry.id)), "{row}");
+                } else {
+                    assert!(!row.contains('→'), "{row}");
+                    assert!(!row.contains("ID "), "{row}");
+                }
+            }
+        }
+    }
 }
 
 #[tokio::test]
