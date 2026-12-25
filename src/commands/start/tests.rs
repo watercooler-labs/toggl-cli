@@ -25,12 +25,12 @@ async fn invalid_project_or_task_never_stops_the_running_timer() {
         let result = StartCommand::execute_with_config(
             client(),
             Box::new(CancelPicker),
-            None,
-            project.map(String::from),
-            None,
+            EntryArgs {
+                project: project.map(String::from),
+                task: task.map(String::from),
+                ..Default::default()
+            },
             false,
-            false,
-            task.map(String::from),
             |_| Ok(TimeEntry::default()),
         )
         .await;
@@ -44,12 +44,8 @@ async fn bad_configuration_and_cancelled_selection_never_write() {
     let result = StartCommand::execute_with_config(
         client(),
         Box::new(CancelPicker),
-        None,
-        None,
-        None,
+        EntryArgs::default(),
         false,
-        false,
-        None,
         |_| Err(Box::new(std::io::Error::other("bad config"))),
     )
     .await;
@@ -57,12 +53,8 @@ async fn bad_configuration_and_cancelled_selection_never_write() {
     let result = StartCommand::execute_with_config(
         client(),
         Box::new(CancelPicker),
-        None,
-        None,
-        None,
-        false,
+        EntryArgs::default(),
         true,
-        None,
         |_| Ok(TimeEntry::default()),
     )
     .await;
@@ -95,12 +87,14 @@ async fn project_overrides_keep_only_compatible_config_tasks() {
         StartCommand::execute_with_config(
             client,
             Box::new(CancelPicker),
-            Some("CLI description".into()),
-            Some(project.into()),
-            Some(vec!["cli-tag".into()]),
+            EntryArgs {
+                description: Some("CLI description".into()),
+                project: Some(project.into()),
+                tags: Some(vec!["cli-tag".into()]),
+                task: task_flag.map(String::from),
+                ..Default::default()
+            },
             false,
-            false,
-            task_flag.map(String::from),
             |entities| {
                 Ok(TimeEntry {
                     project: entities.projects.get(&1).cloned(),
@@ -138,12 +132,11 @@ async fn stop_failure_does_not_create_a_second_timer() {
     assert!(StartCommand::execute_with_config(
         client,
         Box::new(CancelPicker),
-        None,
-        Some("alpha".into()),
-        None,
+        EntryArgs {
+            project: Some("alpha".into()),
+            ..Default::default()
+        },
         false,
-        false,
-        None,
         |_| Ok(TimeEntry::default()),
     )
     .await

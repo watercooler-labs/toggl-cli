@@ -1,5 +1,6 @@
 use super::*;
 use crate::{
+    arguments::EntryArgs,
     commands::{cont::ContinueCommand, start::StartCommand},
     models::TimeEntry,
     picker::{ItemPicker, PickableItem, PickableItemKey, PickableItemKind},
@@ -113,12 +114,11 @@ async fn start_cold_requests_recheck_current_after_picker_and_only_patch_stop() 
                     kind: PickableItemKind::Task,
                 },
             }),
-            Some("new timer".into()),
-            None,
-            None,
-            false,
+            EntryArgs {
+                description: Some("new timer".into()),
+                ..Default::default()
+            },
             true,
-            None,
             |_| Ok(TimeEntry::default()),
         )
         .await
@@ -227,16 +227,16 @@ async fn start_validation_and_cancellation_make_no_mutations() {
         let result = StartCommand::execute_with_config(
             server.client(),
             Box::new(CancelPicker),
-            None,
-            match case {
-                "project" => Some("missing".into()),
-                "task" => Some("Project".into()),
-                _ => None,
+            EntryArgs {
+                project: match case {
+                    "project" => Some("missing".into()),
+                    "task" => Some("Project".into()),
+                    _ => None,
+                },
+                task: matches!(case, "task" | "task-without-project").then(|| "missing".into()),
+                ..Default::default()
             },
-            None,
-            false,
             case == "cancel",
-            matches!(case, "task" | "task-without-project").then(|| "missing".into()),
             |entities| match case {
                 "config" => Err(Box::new(std::io::Error::other("malformed config"))),
                 "workspace" => crate::config::model::TrackConfig {
@@ -362,12 +362,8 @@ async fn start_and_continue_propagate_http_failures_and_never_create_after_faile
                 StartCommand::execute_with_config(
                     server.client(),
                     Box::new(CancelPicker),
-                    None,
-                    None,
-                    None,
+                    EntryArgs::default(),
                     false,
-                    false,
-                    None,
                     |_| Ok(TimeEntry::default()),
                 )
                 .await
@@ -410,12 +406,8 @@ async fn start_accepts_null_metadata_and_unnamed_current_timer() {
     StartCommand::execute_with_config(
         server.client(),
         Box::new(CancelPicker),
-        None,
-        None,
-        None,
+        EntryArgs::default(),
         false,
-        false,
-        None,
         |_| Ok(TimeEntry::default()),
     )
     .await

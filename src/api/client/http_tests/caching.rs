@@ -1,5 +1,6 @@
 use super::*;
 use crate::api::cache::{CacheMode, CacheOptions};
+use crate::arguments::EntryArgs;
 use serde_json::json;
 use std::path::Path;
 
@@ -276,12 +277,12 @@ async fn start_refreshes_missing_names_once_then_runs_without_metadata_requests(
         StartCommand::execute_with_config(
             cached_client(&server, dir.path(), CacheOptions::default()),
             Box::new(CancelPicker),
-            Some("work".into()),
-            Some("Project".into()),
-            None,
+            EntryArgs {
+                description: Some("work".into()),
+                project: Some("Project".into()),
+                ..Default::default()
+            },
             false,
-            false,
-            None,
             |_| Ok(TimeEntry::default()),
         )
         .await
@@ -316,12 +317,11 @@ async fn genuine_cached_name_miss_refreshes_once_without_writing() {
     let result = StartCommand::execute_with_config(
         cached_client(&server, dir.path(), CacheOptions::default()),
         Box::new(CancelPicker),
-        None,
-        Some("missing".into()),
-        None,
+        EntryArgs {
+            project: Some("missing".into()),
+            ..Default::default()
+        },
         false,
-        false,
-        None,
         |_| Ok(TimeEntry::default()),
     )
     .await;

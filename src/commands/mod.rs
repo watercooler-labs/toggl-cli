@@ -9,6 +9,7 @@ pub mod delete_tag;
 pub mod edit;
 mod entry_metadata;
 pub mod list;
+mod new_entry;
 pub mod profiles;
 mod project_lookup;
 pub mod rename_project;

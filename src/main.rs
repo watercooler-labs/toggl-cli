@@ -183,25 +183,8 @@ async fn execute_subcommand(args: CommandLineArguments) -> ResultWithDefaultErro
                 RunningTimeEntryCommand::execute(get_default_api_client()?).await?
             }
 
-            Start {
-                interactive,
-                billable,
-                description,
-                project,
-                tags,
-                task,
-            } => {
-                StartCommand::execute(
-                    get_default_api_client()?,
-                    picker,
-                    description,
-                    project,
-                    tags,
-                    billable,
-                    interactive,
-                    task,
-                )
-                .await?
+            Start { interactive, entry } => {
+                StartCommand::execute(get_default_api_client()?, picker, entry, interactive).await?
             }
 
             CreateProject { name, color } => {

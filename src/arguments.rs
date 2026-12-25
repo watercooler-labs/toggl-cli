@@ -43,6 +43,23 @@ pub struct CommandLineArguments {
     pub cache_ttl: u64,
 }
 
+#[derive(Debug, Default, clap::Args)]
+pub struct EntryArgs {
+    /// Description of the time entry
+    pub description: Option<String>,
+    /// Exact name of the project you want the time entry to be associated with
+    #[arg(short, long)]
+    pub project: Option<String>,
+    /// Space separated list of tags to associate with the time entry, e.g. 'tag1 tag2 tag3'
+    #[arg(short, long, num_args = 0..)]
+    pub tags: Option<Vec<String>>,
+    /// Exact name of the task you want the time entry to be associated with, requires --project
+    #[arg(long, requires = "project")]
+    pub task: Option<String>,
+    #[arg(short, long)]
+    pub billable: bool,
+}
+
 #[derive(Debug, Subcommand)]
 pub enum Command {
     /// Manage metadata cached for the selected account
@@ -96,19 +113,8 @@ pub enum Command {
     Start {
         #[arg(short, long)]
         interactive: bool,
-        /// Description of the time entry
-        description: Option<String>,
-        /// Exact name of the project you want the time entry to be associated with
-        #[arg(short, long)]
-        project: Option<String>,
-        /// Space separated list of tags to associate with the time entry, e.g. 'tag1 tag2 tag3'
-        #[arg(short, long, num_args = 0..)]
-        tags: Option<Vec<String>>,
-        /// Exact name of the task you want the time entry to be associated with, requires --project
-        #[arg(long, requires = "project")]
-        task: Option<String>,
-        #[arg(short, long)]
-        billable: bool,
+        #[command(flatten)]
+        entry: EntryArgs,
     },
     Continue {
         #[arg(short, long)]
@@ -315,7 +321,10 @@ mod tests {
         ])
         .unwrap();
         let Some(Command::Start {
-            tags: Some(tags), ..
+            entry: EntryArgs {
+                tags: Some(tags), ..
+            },
+            ..
         }) = args.cmd
         else {
             panic!()
