@@ -1,5 +1,62 @@
 # Changelog
 
+## 0.7.0 — 2026-12-26
+
+### Added
+
+- Record completed work without interrupting a running timer:
+  `toggl log "Code review" -d 30m`. By default the entry ends now. Use
+  `--start` with a negative offset or an RFC 3339 timestamp to log earlier work
+  ([#125](https://github.com/watercooler-labs/toggl-cli/pull/125)).
+- `toggl list` and `toggl continue -i` show relative start times. Use
+  `toggl list -v` or `toggl continue -iv` for local start and stop times and
+  the IDs accepted by `edit` and `delete`. Both pickers distinguish entries
+  with identical labels ([#128](https://github.com/watercooler-labs/toggl-cli/pull/128)).
+- `toggl project` and `toggl tag` group `create`, `rename`, `delete` and `list`.
+  `toggl list project` and `toggl list tag` remain supported, as do all six
+  original commands such as `create-project`. Regenerate shell completions
+  to see the grouped commands ([#129](https://github.com/watercooler-labs/toggl-cli/pull/129)).
+
+### Fixed
+
+- `toggl list --since DATE` now includes entries through today (UTC), and
+  `--until DATE` alone includes the named day. With both flags, the end date
+  remains **exclusive**. For one day, set `--until` to the following day.
+  Empty or reversed ranges and date filters on other resources now fail
+  instead of returning misleading results
+  ([#124](https://github.com/watercooler-labs/toggl-cli/pull/124),
+  [#127](https://github.com/watercooler-labs/toggl-cli/pull/127)).
+- Help now explains command defaults, including which entry `edit` selects
+  and which profile `logout` uses ([#126](https://github.com/watercooler-labs/toggl-cli/pull/126)).
+- Editing without an ID preserves ownership and project/task associations
+  even when cached display metadata is missing.
+
+### Compatibility and API usage
+
+- Scripts that parse human-readable listings should use `toggl list --json`.
+  The JSON format and UTC timestamps are unchanged.
+- The CLI now caches account metadata on disk for up to 24 hours. Project,
+  task, client and tag names, workspace details and profile information are
+  stored in plaintext, **not** API tokens or time entries. Use `--refresh`
+  after external changes, `--cache-ttl` to set the maximum age in seconds,
+  `--no-cache` to bypass the cache or `toggl cache clear` to remove metadata
+  for the selected account ([#112](https://github.com/watercooler-labs/toggl-cli/issues/112)).
+- Requests are paced at up to one per second per token on this machine.
+  The CLI remembers server cooldowns across invocations, reports when to try
+  again and never automatically retries a failed write. Clearing metadata
+  does not reset quota limits ([#110](https://github.com/watercooler-labs/toggl-cli/issues/110)).
+
+## 0.6.1 — 2026-12-08
+
+- Reduced API requests for timer operations, project and task listings,
+  and project changes. `edit ID` and `delete ID` fetch the requested entry
+  directly, including entries outside recent history. Edits preserve the
+  entry's owner. Project rename and delete reject ambiguous names rather
+  than selecting an arbitrary workspace
+  ([#113](https://github.com/watercooler-labs/toggl-cli/pull/113)).
+- Fixed `fzf` selection for duplicate labels and whitespace, and preserved
+  the existing credential identities when updating native keyring backends.
+
 ## 0.6.0 — 2026-11-21
 
 ### Added
