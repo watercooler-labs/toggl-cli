@@ -141,18 +141,58 @@ Only after all gates and release notes are reviewed:
    `gh release edit v0.6.0 --draft=false --latest`. Do not move an existing tag.
 2. Confirm **Publish Release Metadata** succeeds. It checks out the released tag,
    verifies the matching archives, and regenerates/uploads the Scoop manifest.
-   For recovery, dispatch `release_publish.yml` with `tag=v0.6.0`.
+   For the latest stable release it then dispatches the [Homebrew update](#homebrew-tap)
+   and waits for that run. Check the job summary: a missing tap token requires
+   manual dispatch. To recover Scoop, rerun `release_publish.yml` with the
+   published tag. Rebuilding older metadata does not downgrade Homebrew.
 3. From the same clean commit, run `cargo publish --locked` using a maintainer's
    crates.io credentials. This is deliberately manual; no registry secret or
    automatic crates.io publication is configured in this repository.
 4. Verify `cargo install --locked toggl --version 0.6.0` in a clean environment.
    Confirm its version agrees with GitHub assets and `VERSION`.
-5. Verify Scoop's generated URL/hash, and coordinate AUR `toggl-cli` and
-   `toggl-cli-bin` version/hash updates with their maintainers. The workflow
-   publishes a directly installable Scoop manifest; it does not update an
-   external bucket or the AUR on anyone's behalf.
+5. Verify Scoop's generated URL/hash and the [Homebrew install](#homebrew-tap).
+   Coordinate AUR `toggl-cli` and `toggl-cli-bin` version/hash updates with their
+   maintainers. The workflow publishes a directly installable Scoop manifest;
+   it does not update an external bucket or the AUR on anyone's behalf.
 
 GitHub and crates.io publication are not atomic. If either fails, stop and record
 which channel succeeded; retry the failed step without retagging or rebuilding
 already published artifacts. Never claim package-manager availability before
 verifying it. Do not yank a crate or delete a release as an automatic rollback.
+
+## Homebrew tap
+
+`GITHUB_TOKEN` cannot dispatch workflows in another repository. Create a
+fine-grained token owned by `watercooler-labs` for **only** `homebrew-pkg`,
+with **Actions: Read and write** and the automatic metadata permission. No
+contents write permission is needed. Store it as an Actions secret in the CLI
+repository using the interactive prompt, and rotate it before expiry:
+
+```sh
+gh secret set HOMEBREW_TAP_TOKEN --repo watercooler-labs/toggl-cli
+```
+
+The CLI workflow sends only the tag to the tap's `publish.yml` on `main`.
+The tap checks the latest stable release, version and checksums, and installs
+and tests one candidate on both Mac architectures and Linux. Only the tap's
+own workflow can push its formula. An identical update makes no commit.
+
+If the secret is missing, the workflow warns and prints the manual command.
+If the update fails or times out, inspect the linked run first. Retry just the
+[tap workflow](https://github.com/watercooler-labs/homebrew-pkg/actions/workflows/publish.yml)
+with the current latest stable tag, without retagging or republishing:
+
+```sh
+gh workflow run publish.yml -R watercooler-labs/homebrew-pkg --ref main -f tag=v0.7.0
+```
+
+Confirm the run succeeded, then check the tapped formula in a clean environment:
+
+```sh
+brew update
+brew install watercooler-labs/pkg/toggl-cli
+brew test watercooler-labs/pkg/toggl-cli
+"$(brew --prefix watercooler-labs/pkg/toggl-cli)/bin/toggl" --version
+```
+
+Use the full binary path to avoid testing an existing Cargo installation.

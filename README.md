@@ -23,6 +23,18 @@ Installing the binary.
 cargo install --locked toggl
 ```
 
+### Homebrew
+
+```sh
+brew install watercooler-labs/pkg/toggl-cli
+```
+
+If Homebrew asks for trust, review the [formula](https://github.com/watercooler-labs/homebrew-pkg/blob/main/Formula/toggl-cli.rb)
+then run `brew trust --formula watercooler-labs/pkg/toggl-cli` and retry.
+The [tap](https://github.com/watercooler-labs/homebrew-pkg) installs the native
+Apple Silicon or Intel archive on macOS. Linux and `--HEAD` installs build
+from source. To upgrade, run `brew update` then `brew upgrade toggl-cli`.
+
 ### Prebuilt binaries and Windows Scoop
 
 Download the archive for your platform from [GitHub releases](https://github.com/watercooler-labs/toggl-cli/releases).
@@ -584,7 +596,9 @@ README using the pinned stable compiler. Use `--commit` to commit those files,
 Releases are **not** published automatically on push. Dispatch **Draft Release**
 for the intended commit after merging the version and release notes. It gates
 the draft on CI and native artifact smoke checks. Publishing to GitHub and
-crates.io remains an explicit maintainer action.
+crates.io remains an explicit maintainer action. After GitHub publication,
+**Publish Release Metadata** verifies the archives, refreshes the Scoop manifest
+and requests a tested Homebrew update for the latest stable release.
 
 See [CHANGELOG.md](CHANGELOG.md) for user-facing changes and
 [SECURITY.md](SECURITY.md) for the dependency audit policy.
