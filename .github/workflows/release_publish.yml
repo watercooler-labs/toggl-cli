@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Published release tag to verify (for example v0.6.0)'
+        description: 'Metadata only: published tag to verify (never publishes to crates.io)'
         required: true
         type: string
 
@@ -50,6 +50,48 @@ jobs:
           python pkg/release.py scoop --tag "$RELEASE_TAG"
           manifest=$(base64 -w0 dist/toggl-cli.json)
           echo "manifest=$manifest" >> "$GITHUB_OUTPUT"
+
+  cargo:
+    name: Publish toggl to crates.io
+    needs: verify
+    # Metadata recovery must never request an OIDC token, even for a stable tag.
+    if: >-
+      github.repository == 'watercooler-labs/toggl-cli' &&
+      github.event_name == 'release' && github.event.action == 'published' &&
+      !github.event.release.draft && !github.event.release.prerelease &&
+      github.ref == format('refs/tags/{0}', github.event.release.tag_name)
+    runs-on: ubuntu-latest
+    environment: crates-io
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Install build dependencies and pinned Rust
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libssl-dev pkg-config
+          rustup show
+      - name: Check release identity and published crate
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python pkg/check_crate.py
+      - name: Authenticate with crates.io
+        if: steps.check.outputs.publish == 'true'
+        id: auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+      - name: Publish the locked crate
+        if: steps.check.outputs.publish == 'true'
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+        run: cargo publish --locked --registry crates-io
 
   scoop:
     name: Publish Scoop manifest
