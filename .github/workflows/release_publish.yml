@@ -11,38 +11,66 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release
   cancel-in-progress: false
 
+env:
+  RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+
 jobs:
-  scoop:
-    name: Verify release and publish Scoop manifest
+  verify:
+    name: Verify published assets
     runs-on: ubuntu-latest
     outputs:
-      latest: ${{ steps.latest.outputs.tag }}
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      manifest: ${{ steps.scoop.outputs.manifest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.release.tag_name || inputs.tag }}
+          ref: ${{ github.event_name == 'release' && github.sha || format('refs/tags/{0}', inputs.tag) }}
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
       - name: Download the published assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           gh release view "$RELEASE_TAG" --json isDraft | jq -e '.isDraft == false'
           gh release download "$RELEASE_TAG" --dir dist --pattern '*.zip' --pattern '*.sha256' --pattern VERSION
       - run: python pkg/release.py verify --tag "$RELEASE_TAG"
-      - run: python pkg/release.py scoop --tag "$RELEASE_TAG"
-      - run: gh release upload "$RELEASE_TAG" dist/toggl-cli.json --clobber
+      - name: Prepare the Scoop manifest
+        id: scoop
+        run: |
+          set -euo pipefail
+          python pkg/release.py scoop --tag "$RELEASE_TAG"
+          manifest=$(base64 -w0 dist/toggl-cli.json)
+          echo "manifest=$manifest" >> "$GITHUB_OUTPUT"
+
+  scoop:
+    name: Publish Scoop manifest
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      latest: ${{ steps.latest.outputs.tag }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # Upload the verified bytes without executing tagged code with write access.
+      - name: Upload the Scoop manifest
+        env:
+          MANIFEST: ${{ needs.verify.outputs.manifest }}
+        run: |
+          set -euo pipefail
+          printf '%s' "${MANIFEST:?Missing Scoop manifest}" | base64 --decode > toggl-cli.json
+          gh release upload "$RELEASE_TAG" toggl-cli.json --clobber
       - name: Find the latest stable release
         id: latest
         run: |
