@@ -45,3 +45,19 @@ user's token.
 Release builds pin the compiler and dependencies, use SHA-pinned GitHub Actions,
 and smoke-test extracted archives on native runners. Checksums detect corruption;
 they are not independent signatures or a reproducible-build guarantee.
+
+## crates.io publishing boundary
+
+Publishing a stable GitHub release authorizes a registry upload. Protect `v*`
+tag creation, updates and deletion, and restrict the `crates-io` environment
+to release tags as described in the [runbook](docs/releasing.md#cratesio-trusted-publishing).
+Review changes to `release_publish.yml`, release tooling, build scripts and
+dependencies before tagging: the workflow and build run from the tagged commit.
+
+Only the Cargo job has `id-token: write`. This permission applies to the whole
+job, not just the authentication step. The pinned Rust action exchanges GitHub
+OIDC for a short-lived crates.io token, masks it and requests revocation at job
+cleanup. Only `cargo publish` receives `CARGO_REGISTRY_TOKEN`. Never save it in
+logs, artifacts, caches or repository secrets. If the publishing path is
+compromised, disable the workflow and remove its trusted publisher from the
+crate settings before investigating release and registry activity.

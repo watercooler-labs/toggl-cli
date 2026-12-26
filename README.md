@@ -595,10 +595,11 @@ README using the pinned stable compiler. Use `--commit` to commit those files,
 
 Releases are **not** published automatically on push. Dispatch **Draft Release**
 for the intended commit after merging the version and release notes. It gates
-the draft on CI and native artifact smoke checks. Publishing to GitHub and
-crates.io remains an explicit maintainer action. After GitHub publication,
-**Publish Release Metadata** verifies the archives, refreshes the Scoop manifest
-and requests a tested Homebrew update for the latest stable release.
+the draft on CI and native artifact smoke checks. Publishing a stable GitHub
+release authorizes **Publish Release Metadata** to verify the archives and
+publish the matching commit to crates.io using [Trusted Publishing](docs/releasing.md#cratesio-trusted-publishing).
+The workflow also refreshes the Scoop manifest and requests a tested Homebrew
+update for the latest stable release. Manual metadata runs never publish a crate.
 
 See [CHANGELOG.md](CHANGELOG.md) for user-facing changes and
 [SECURITY.md](SECURITY.md) for the dependency audit policy.

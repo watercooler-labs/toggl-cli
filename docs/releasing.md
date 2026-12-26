@@ -1,8 +1,10 @@
 # Release runbook
 
-Release preparation is local and reversible; publishing is explicit. Never use
-production time entries for smoke tests. Do not publish while any gate below is
-failing or unverified.
+Release preparation is local and reversible. **Publishing a stable GitHub
+release also authorizes publication to crates.io.** Configure [Trusted
+Publishing](#cratesio-trusted-publishing) and the [Homebrew tap](#homebrew-tap)
+before the first automated release. Never use production time entries for smoke
+tests. Do not publish while any gate below is failing or unverified.
 
 ## Supported build matrix
 
@@ -136,29 +138,93 @@ account access and interactive/native environments require a maintainer.
 
 Only after all gates and release notes are reviewed:
 
-1. Verify the draft target and assets still match the tested commit, then publish
-   the GitHub release in the UI or with
-   `gh release edit v0.6.0 --draft=false --latest`. Do not move an existing tag.
-2. Confirm **Publish Release Metadata** succeeds. It checks out the released tag,
-   verifies the matching archives, and regenerates/uploads the Scoop manifest.
-   For the latest stable release it then dispatches the [Homebrew update](#homebrew-tap)
-   and waits for that run. Check the job summary: a missing tap token requires
-   manual dispatch. To recover Scoop, rerun `release_publish.yml` with the
-   published tag. Rebuilding older metadata does not downgrade Homebrew.
-3. From the same clean commit, run `cargo publish --locked` using a maintainer's
-   crates.io credentials. This is deliberately manual; no registry secret or
-   automatic crates.io publication is configured in this repository.
-4. Verify `cargo install --locked toggl --version 0.6.0` in a clean environment.
-   Confirm its version agrees with GitHub assets and `VERSION`.
-5. Verify Scoop's generated URL/hash and the [Homebrew install](#homebrew-tap).
-   Coordinate AUR `toggl-cli` and `toggl-cli-bin` version/hash updates with their
-   maintainers. The workflow publishes a directly installable Scoop manifest;
-   it does not update an external bucket or the AUR on anyone's behalf.
+1. Verify the draft still targets the tested full commit SHA and its assets
+   match. Publish the draft from the GitHub UI as a release maintainer. For a
+   stable release use `vMAJOR.MINOR.PATCH`, not a prerelease or a branch target.
+   Do not move an existing tag.
+2. Watch **Publish Release Metadata**. The read-only verification job checks out
+   the event SHA and verifies the tag against `Cargo.toml`, `VERSION` and all
+   four archive checksums. After verification, two jobs run independently:
+   - **Publish toggl to crates.io** runs only on a stable `release.published`
+     event. It checks the live release ID, tag, target SHA and checkout before
+     using OIDC and `cargo publish --locked --registry crates-io`.
+   - **Publish Scoop manifest** uploads the generated manifest. For the latest
+     stable release it triggers the [Homebrew update](#homebrew-tap) and waits
+     for it. Check the summary for a missing tap token.
+3. Verify the [published crate](https://crates.io/crates/toggl) and install it
+   in a clean environment with `cargo install --locked toggl --version "=$version"`
+   (`version` is the number without `v`). Compare `toggl --version` with `VERSION`.
+   Check Scoop's URL/hash and the [Homebrew install](#homebrew-tap). Coordinate
+   AUR `toggl-cli` and `toggl-cli-bin` updates with their maintainers; neither
+   the AUR nor an external Scoop bucket is updated by this workflow.
 
-GitHub and crates.io publication are not atomic. If either fails, stop and record
-which channel succeeded; retry the failed step without retagging or rebuilding
-already published artifacts. Never claim package-manager availability before
-verifying it. Do not yank a crate or delete a release as an automatic rollback.
+## crates.io Trusted Publishing
+
+### One-time setup
+
+Configure these controls **before** adding a trusted publisher. A tag filter
+alone does not restrict who can create a release tag or what workflow it runs.
+
+1. In GitHub **Settings → Rules → Rulesets**, create an active **tag ruleset**
+   for `v*`. Restrict creations to release maintainers via the bypass list.
+   Restrict updates and deletions in a separate active `v*` tag ruleset without
+   that bypass. The maintainer publishing the draft must be able to create its
+   tag. Keep review protection on `main` and release only reviewed commits.
+2. In **Settings → Environments**, create `crates-io`. Under **Deployment
+   branches and tags**, choose **Selected branches and tags**. Add only a
+   **tag** rule `v*`, no branch rules, reviewers, wait timer or secrets. This
+   retains GitHub release publication as the only approval. If Actions are
+   allow-listed, allow the pinned `rust-lang/crates-io-auth-action` as well as
+   the existing checkout and Python setup actions.
+3. Once the workflow is on `main`, sign in as an owner of `toggl`. Open
+   [Settings → Trusted Publishing → Add](https://crates.io/crates/toggl/settings/new-trusted-publisher)
+   and save the following exact values:
+
+   | Field | Value |
+   | --- | --- |
+   | Publisher | GitHub |
+   | Repository owner | `watercooler-labs` |
+   | Repository name | `toggl-cli` |
+   | Workflow filename | `release_publish.yml` (no directory) |
+   | Environment name | `crates-io` |
+
+   Confirm the saved entry includes the environment. Do not add a second entry
+   without it or store a Cargo token. See the [crates.io guide](https://crates.io/docs/trusted-publishing)
+   and [official authentication action](https://github.com/rust-lang/crates-io-auth-action).
+
+### Safe verification
+
+Run the release-tooling tests, actionlint and `cargo publish --dry-run --locked`
+from [Automated gates](#automated-gates). These test the eligibility checks and
+packaging without issuing credentials or uploading a crate. Do not republish
+an old release or dispatch metadata as a test: it rewrites the Scoop asset and
+cannot exercise OIDC. On the next real stable release, confirm authentication,
+upload and token cleanup in the job log and verify the version on crates.io.
+Only then consider enabling **Require trusted publishing for all new versions**
+on the crate to reject API-token uploads.
+
+### Recover a failed publication
+
+GitHub, crates.io, Scoop and Homebrew are not atomic. Record which succeeded.
+Never retag, rebuild published artifacts, yank a crate or delete a release as
+an automatic rollback. Verify availability before announcing it.
+
+- **Cargo:** inspect the failure and fix configuration or wait for an outage to
+  clear. Within [GitHub's 30-day rerun window](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs),
+  rerun **Publish toggl to crates.io** in the original `release` run, or use
+  `gh run rerun --job JOB_ID`. Get the job's `databaseId` with
+  `gh run view RUN_ID --json jobs --jq '.jobs[] | {name, databaseId}'`, not
+  from a browser URL. If verification failed, rerun that failed gate first.
+  Reruns use the original event and SHA; the Cargo job re-downloads and
+  verifies the assets on retries. An existing,
+  unyanked version is a no-op only if the downloaded crate matches the index
+  checksum and its `.cargo_vcs_info.json` reports the same clean commit. A
+  mismatch, yank, registry error or changed release requires investigation.
+  After the rerun window, stop and plan a reviewed recovery; there is no
+  manual Cargo dispatch or token fallback.
+- **Scoop:** dispatch `release_publish.yml` with the published `tag` for
+  metadata only. This never authenticates to crates.io and does not downgrade
+  Homebrew. To retry Homebrew alone, use the tap workflow below.
 
 ## Homebrew tap
 
