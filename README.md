@@ -144,8 +144,9 @@ $ toggl list -n 2
 ```
 
 Use `-v` or `--verbose` to see local start and stop times and the ID to pass to
-`toggl edit <ID>` or `toggl delete <ID>`. Entries that cross midnight show both
-dates. Active timers show `running` instead of a stop time.
+`toggl continue <ID>`, `toggl edit <ID>` or `toggl delete <ID>`. Entries that
+cross midnight show both dates. Active timers show `running` in place of the
+stop time.
 
 ```text
 $ toggl list -n 2 -v
@@ -176,17 +177,24 @@ toggl list --since 2026-12-09 --until 2026-12-10 time-entry --json
 
 ### Continue a time entry
 
-`toggl continue` resumes the first stopped entry in your history. To choose a
-specific entry, use `-i` (`--interactive`). The picker shows the same rows as
-`toggl list`, including duration and relative start time. Add `-v` (`--verbose`)
-to distinguish repeated entries by their local start and stop times and IDs.
+`toggl continue` resumes the first stopped entry in your history. To resume a
+specific entry, copy its ID from `toggl list -v`. You can reuse a saved ID even
+after the entry drops out of recent history.
 
 ```shell
-toggl continue -i    # Choose from recent entries
-toggl continue -iv   # Show exact times and IDs in the picker
+toggl continue 4200000001   # Resume Review @OSS by ID
+toggl continue -i           # Choose from recent entries
+toggl continue -iv          # Show exact times and IDs in the picker
 ```
 
-Cancelling the picker leaves the running timer untouched.
+Continuing stops the current timer and starts a new one with the selected
+entry's description, workspace, project, task, tags and billable status. If the
+ID is missing from Toggl or belongs to a running entry, nothing changes.
+
+Use `-i` (`--interactive`) instead of an ID to pick from the same rows as
+`toggl list`. Add `-v` (`--verbose`) to distinguish repeated entries by their
+local start and stop times and IDs. Cancelling the picker leaves the running
+timer untouched.
 
 ### Projects and tags
 
@@ -214,8 +222,9 @@ Existing scripts can keep using `create-project`, `rename-project`,
 ### API requests
 
 Project/task lists fetch only the metadata needed for their output, not time-entry
-history. Explicit-ID time-entry edits and deletes fetch the requested entry directly,
-including entries outside recent history, plus any needed project/task metadata.
+history. Given an ID, `continue`, `edit` and `delete` fetch the entry directly
+without searching recent history. They also fetch project/task metadata as needed.
+
 Project rename and delete each use one `GET /me/projects` lookup and one mutation;
 missing or ambiguous names cause no mutation. These name lookups remain fresh even
 when metadata caching is enabled. Implicit time-entry edits select the running entry
