@@ -131,6 +131,27 @@ to see whether the configuration is defined for the current directory or
 inherited from a parent. This note goes to stderr, leaving stdout unchanged.
 Use `toggl config --path` to find the stored TOML file.
 
+`toggl config list` shows only directories with their own configuration.
+A star marks the current source. For example, from `/work/web/src`:
+
+```text
+$ toggl config list
+  /personal
+* /work  # current source
+  /work/api
+```
+
+Use `toggl config list -v` to see each file path below its directory and the
+source note on stderr. Listing uses filenames only: it never runs templates,
+and it still shows configurations for directories you've moved or deleted.
+
+`toggl config list --json` returns an array with absolute `directory` and
+`config_path` values and a `current` boolean. To print just the directories:
+
+```shell
+toggl config list --json | jq -r '.[].directory'
+```
+
 ### List time entries
 
 `toggl list` and `toggl list time-entry` show each entry's duration, description

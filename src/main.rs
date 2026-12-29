@@ -332,6 +332,12 @@ async fn execute_subcommand(args: CommandLineArguments) -> ResultWithDefaultErro
                 Some(ConfigSubCommand::Init) => {
                     config::init::ConfigInitCommand::execute(edit).await?;
                 }
+                Some(ConfigSubCommand::List {
+                    verbose: list_verbose,
+                    json,
+                }) => {
+                    config::list::ConfigListCommand::execute(verbose || list_verbose, json)?;
+                }
                 Some(ConfigSubCommand::Active {
                     verbose: active_verbose,
                 }) => {

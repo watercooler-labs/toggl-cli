@@ -413,6 +413,18 @@ pub enum Entity {
 pub enum ConfigSubCommand {
     /// Initialize a configuration file.
     Init,
+    /// List directories with their own configuration.
+    ///
+    /// A star marks the current source, which may be a parent directory.
+    /// Listing does not read configuration files or run templates.
+    List {
+        /// Show each file path below its directory and the source note on stderr
+        #[arg(short, long)]
+        verbose: bool,
+        /// Output directories, absolute file paths and current source flags as JSON
+        #[arg(short, long)]
+        json: bool,
+    },
     /// Show the active configuration block for this directory as resolved TOML.
     ///
     /// The default block applies outside Git repositories and when no

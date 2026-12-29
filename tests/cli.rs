@@ -29,6 +29,10 @@ fn help_explains_what_happens_without_arguments() {
             ],
         ),
         (
+            &["config", "list", "--help"],
+            &["current source", "-v, --verbose", "--json"],
+        ),
+        (
             &["config", "active", "--help"],
             &[
                 "The default block applies outside Git repositories",
@@ -141,12 +145,22 @@ fn list_help_explains_time_entry_rows_and_date_filters() {
 mod isolated_config {
     use super::*;
     use base64::{engine::general_purpose, Engine as _};
-    use std::path::PathBuf;
+    use std::fs;
+    use std::path::{Path, PathBuf};
 
     struct Sandbox {
         _temp: tempfile::TempDir,
         root: PathBuf,
+        config_root: PathBuf,
         config: PathBuf,
+    }
+
+    fn write_config(root: &Path, directory: &Path, contents: &str) -> PathBuf {
+        let encoded = general_purpose::STANDARD.encode(directory.to_str().unwrap());
+        let path = root.join(format!("{encoded}.toml"));
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, contents).unwrap();
+        path
     }
 
     impl Sandbox {
@@ -158,15 +172,11 @@ mod isolated_config {
                 root.join("Library/Application Support/studio.watercooler.labs.toggl-cli");
             #[cfg(not(target_os = "macos"))]
             let config_root = root.join(".config/toggl-cli");
-            let config = config_root.join(format!(
-                "{}.toml",
-                general_purpose::STANDARD.encode(root.to_str().unwrap())
-            ));
-            std::fs::create_dir_all(config.parent().unwrap()).unwrap();
-            std::fs::write(&config, contents).unwrap();
+            let config = write_config(&config_root, &root, contents);
             Self {
                 _temp: temp,
                 root,
+                config_root,
                 config,
             }
         }
@@ -351,6 +361,148 @@ mod isolated_config {
     }
 
     #[test]
+    fn config_list_marks_only_the_nearest_source_without_evaluating_templates() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let sandbox = Sandbox::new("invalid = [");
+        let work = sandbox.root.join("work");
+        let src = work.join("web/src");
+        fs::create_dir_all(&src).unwrap();
+        let file = write_config(
+            &sandbox.config_root,
+            &work,
+            "['*']\ndescription = '{{$ touch TEMPLATE_RAN}}'\n",
+        );
+        let git = sandbox.root.join("git");
+        fs::write(&git, "#!/bin/sh\ntouch GIT_RAN\n").unwrap();
+        fs::set_permissions(&git, fs::Permissions::from_mode(0o755)).unwrap();
+        let run = |args: &[&str]| {
+            let output = sandbox
+                .command()
+                .env("PATH", format!("{}:/bin:/usr/bin", sandbox.root.display()))
+                .env_remove("CLICOLOR_FORCE")
+                .args(["-C", "work/web/src", "config"])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+            assert!(!src.join("TEMPLATE_RAN").exists());
+            assert!(!src.join("GIT_RAN").exists());
+            output
+        };
+        let plain = run(&["list"]);
+        assert!(plain.stderr.is_empty());
+        let root = sandbox.root.display();
+        let source = work.display();
+        assert_eq!(
+            plain.stdout,
+            format!("  {root}\n* {source}  # current source\n").as_bytes()
+        );
+        for args in [["list", "-v"], ["--verbose", "list"]] {
+            let verbose = run(&args);
+            assert_eq!(
+                verbose.stderr,
+                format!("# Configuration inherited from {source}\n\n").as_bytes()
+            );
+            let expected = format!(
+                "  {root}\n    {}\n\n* {source}  # current source\n    {}\n",
+                sandbox.config.display(),
+                file.display()
+            );
+            assert_eq!(verbose.stdout, expected.as_bytes());
+        }
+        let json = run(&["list", "--json"]);
+        assert!(json.stderr.is_empty());
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&json.stdout).unwrap(),
+            serde_json::json!([
+                {"directory": sandbox.root, "config_path": sandbox.config, "current": false},
+                {"directory": work, "config_path": file, "current": true},
+            ])
+        );
+    }
+
+    #[test]
+    fn config_list_can_identify_a_broken_local_configuration() {
+        let sandbox = Sandbox::new("invalid = [");
+        let output = sandbox
+            .command()
+            .args(["config", "list", "--verbose", "--json"])
+            .env("CLICOLOR_FORCE", "1")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(
+            output.stderr,
+            format!("# Configuration defined for {}\n\n", sandbox.root.display()).as_bytes()
+        );
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
+            serde_json::json!([
+                {"directory": sandbox.root, "config_path": sandbox.config, "current": true},
+            ])
+        );
+    }
+
+    #[test]
+    fn config_list_decodes_nested_orphaned_paths_and_skips_bad_names() {
+        let sandbox = Sandbox::new("");
+        fs::remove_file(&sandbox.config).unwrap();
+        let root = &sandbox.config_root;
+        // The first '?' ends a Base64 group with '/'; the second adds another level.
+        let expected = ["/a", "/a?", "/a?bc?d"].map(|directory| {
+            let file = write_config(root, Path::new(directory), "invalid = [");
+            serde_json::json!({"directory": directory, "config_path": file, "current": false})
+        });
+        for name in [
+            "bad!.toml",
+            "cmVsYXRpdmU=.toml",
+            "profiles.json",
+            "notes.toml.bak",
+        ] {
+            fs::write(root.join(name), "").unwrap();
+        }
+        std::os::unix::fs::symlink(root, root.join("loop")).unwrap();
+        let output = sandbox
+            .command()
+            .env("CLICOLOR_FORCE", "1")
+            .args(["config", "list", "--json", "--verbose"])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert_eq!(
+            serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap(),
+            serde_json::json!(expected)
+        );
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(stderr.lines().count(), 2, "{stderr}");
+        assert!(stderr.contains("bad!.toml"));
+        assert!(stderr.contains("cmVsYXRpdmU=.toml"));
+    }
+
+    #[test]
+    fn config_list_handles_a_missing_config_directory_without_creating_it() {
+        let sandbox = Sandbox::new("");
+        fs::remove_dir_all(&sandbox.config_root).unwrap();
+        for json in [false, true] {
+            let mut command = sandbox.command();
+            command.args(["config", "list"]);
+            if json {
+                command.arg("--json");
+            }
+            let output = command.output().unwrap();
+            assert!(output.status.success());
+            assert!(output.stderr.is_empty());
+            if json {
+                assert_eq!(output.stdout, b"[]\n");
+            } else {
+                assert!(String::from_utf8_lossy(&output.stdout).contains("toggl config init"));
+            }
+            assert!(!sandbox.config_root.exists());
+        }
+    }
+
+    #[test]
     fn verbose_config_distinguishes_local_and_inherited_configuration_on_stderr() {
         let sandbox = Sandbox::new("['*']\nproject = 'Example'\n[main]\n");
         std::fs::create_dir_all(sandbox.root.join("child/nested")).unwrap();
@@ -448,10 +600,14 @@ billable = true
     }
 
     #[test]
-    fn config_colors_preserve_the_plain_toml() {
+    fn config_colors_preserve_the_plain_output() {
         let sandbox = Sandbox::new("['*']\nprofile = 'work'\n[main]\nworkspace = 'Team'\n");
         let ansi = regex::Regex::new(r"\x1b\[[0-9;]*m").unwrap();
-        for args in [&["config"][..], &["config", "active"]] {
+        for args in [
+            &["config"][..],
+            &["config", "active"],
+            &["config", "list", "-v"],
+        ] {
             let run = |force| {
                 let output = sandbox
                     .command()

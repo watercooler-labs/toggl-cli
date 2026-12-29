@@ -32,15 +32,3 @@ pub const DEFAULT_ENTITY_ID: i64 = -1;
 pub const NO_DESCRIPTION: &str = "(no description)";
 pub const DIRECTORY_NOT_FOUND_ERROR: &str = "Directory not found";
 pub const NOT_A_DIRECTORY_ERROR: &str = "Not a directory";
-
-#[cfg(target_os = "macos")]
-pub const SIMPLE_HOME_PATH: &str = "~/Library/Application Support";
-#[cfg(windows)]
-pub const SIMPLE_HOME_PATH: &str = "%localappdata%";
-#[cfg(not(any(
-    target_os = "windows",
-    target_os = "macos",
-    target_os = "ios",
-    target_arch = "wasm32"
-)))]
-pub const SIMPLE_HOME_PATH: &str = "~/.config";

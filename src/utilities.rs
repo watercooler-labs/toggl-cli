@@ -6,7 +6,7 @@ use std::{
 use colored::Colorize;
 use directories::BaseDirs;
 
-use crate::{constants, models::ResultWithDefaultError};
+use crate::models::ResultWithDefaultError;
 
 pub fn remove_trailing_newline(value: String) -> String {
     value.trim_end().to_string()
@@ -25,12 +25,18 @@ pub fn simplify_config_path_for_display(dir: &Path) -> String {
     if !std::io::stdout().is_terminal() {
         return dir.display().to_string();
     }
-    let base_dirs = BaseDirs::new().unwrap();
-    let local_config_base_path = base_dirs.config_local_dir().to_str().unwrap();
-    let mut display_config_path = dir.to_str().unwrap().to_string();
-    display_config_path.replace_range(..local_config_base_path.len(), constants::SIMPLE_HOME_PATH);
-
-    display_config_path
+    let Some(base_dirs) = BaseDirs::new() else {
+        return dir.display().to_string();
+    };
+    // XDG_CONFIG_HOME need not be ~/.config, or even under the home directory.
+    #[cfg(not(windows))]
+    let (base, alias) = (base_dirs.home_dir(), "~");
+    #[cfg(windows)]
+    let (base, alias) = (base_dirs.config_local_dir(), "%localappdata%");
+    match dir.strip_prefix(base) {
+        Ok(relative) => Path::new(alias).join(relative).display().to_string(),
+        Err(_) => dir.display().to_string(),
+    }
 }
 
 pub fn read_from_stdin_with_constraints(text: &str, valid_values: &[String]) -> String {
