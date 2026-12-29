@@ -129,6 +129,11 @@ Run `toggl config init` to give the current directory its own configuration,
 even if it inherits one from a parent. This leaves the parent's file untouched.
 Running `init` again won't overwrite your changes.
 
+Use `toggl config --edit` to set defaults for `toggl start` and `toggl log`.
+The [configuration guide](src/config/README.md) explains branch rules and
+[template macros](src/config/README.md#macros), including the difference
+between `{{base_dir}}` and `{{current_dir}}`.
+
 `toggl config` shows the nearest configuration as resolved TOML and marks the
 active block. `toggl config active` shows only that block. Add `-v` or `--verbose`
 to see whether the configuration is defined for the current directory or

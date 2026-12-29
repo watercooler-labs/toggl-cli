@@ -1,47 +1,37 @@
-# Branch (required)
-# Regex to choose which branch(-es) this block applies to, some examples
-# ['will/.*'] applies to branches like`will/release-workflows`
-# ['^\d+/.*'] applies to branches starting with numbers `123/feat-some-issue`
-# [main] applies only to the branch called `main`
-# ['*'] is the reserved default that applies if no block of higher precedence is present.
-# ['*'] It also applies if current folder is not tracked under source control
+# Configuration guide and macro reference:
+# https://github.com/watercooler-labs/toggl-cli/blob/main/src/config/README.md#macros
+
+# Default block: used outside Git or when no branch pattern matches.
 ['*']
 
-# Profile (optional, default="default")
-# Name of the stored API token profile to use for this config.
-# Set up profiles with: toggl auth --profile <name>
+# Profile (optional): use a stored profile, not the API token itself.
+# Set one up with: toggl auth --profile <name>
 # profile = "work"
 
-# Workspace (optional, default=null)
-# in this context would resolve to the user's default workspace
+# Workspace (optional): omit to use your account's default workspace.
 # https://support.toggl.com/en/articles/2452474-introduction-to-workspaces#switching-and-creating-workspaces
 # workspace = "My Workspace"
 
-# Description (optional, default="")
-# Accepts any string template with our macros in them
+# Description: {{current_dir}} is the name of the working directory.
 description = "🔨 {{current_dir}}"
 
-# Project (optional, default=No project)
-# Accepts any string template with our macros in them
+# Project: replace {{current_dir}} with {{base_dir}} to use the name of
+# the directory that owns this configuration, even in subdirectories.
 project = "{{current_dir}}"
 
-# Task (optional, default=No task)
-# Looked up within the project above, ignored if no project is set
+# Task (optional): matched by name within the project above.
 # task = "Some task"
 
-# Tags (optional, default=None)
+# Tags: each string can include macros.
 tags = ["code"]
 
-# Billable (optional, default=false)
+# Billable (optional, defaults to false)
 billable = true
 
-# This block will be applied to all branches that match the regex will/.*
-# Branches are matched top-down, so this block will be applied to all branches
-# that match the regex will/.* and no other block will be applied to them.
-# The exception is the default block, which is applied to all branches that
-# don't match any other block.
+# The first matching branch regex wins and replaces the entire default block.
+# Use ['^main$'] to match only main, or ['^will/'] for branches like will/fix.
 
-# ['will/.*']
+# ['^will/']
 # description = "Review {{branch}}"
 # project = "{{base_dir}}"
 # tags = ["review"]
