@@ -129,6 +129,10 @@ Run `toggl config init` to give the current directory its own configuration,
 even if it inherits one from a parent. This leaves the parent's file untouched.
 Running `init` again won't overwrite your changes.
 
+To use [your own template](src/config/README.md#start-from-your-own-template)
+by default, set `TOGGL_CONFIG_TEMPLATE` to its absolute path. Override it for
+one directory with `toggl config init --source ~/templates/work.toml`.
+
 Use `toggl config --edit` to set defaults for `toggl start` and `toggl log`.
 The [configuration guide](src/config/README.md) explains branch rules and
 [template macros](src/config/README.md#macros), including the difference

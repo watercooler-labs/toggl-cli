@@ -29,6 +29,15 @@ fn help_explains_what_happens_without_arguments() {
             ],
         ),
         (
+            &["config", "init", "--help"],
+            &[
+                "-s, --source <FILE>",
+                "TOGGL_CONFIG_TEMPLATE",
+                "absolute path",
+                "built-in template",
+            ],
+        ),
+        (
             &["config", "list", "--help"],
             &["current source", "-v, --verbose", "--json"],
         ),
@@ -189,6 +198,7 @@ mod isolated_config {
                 .env("XDG_CONFIG_HOME", self.root.join(".config"))
                 .env("XDG_CACHE_HOME", self.root.join(".cache"))
                 .env_remove("TOGGL_PROFILE")
+                .env_remove("TOGGL_CONFIG_TEMPLATE")
                 .env("TOGGL_API_TOKEN", "dummy-test-token");
             command
         }
@@ -408,6 +418,154 @@ mod isolated_config {
         }
         assert_eq!(fs::read_to_string(&child).unwrap(), customized);
         assert_eq!(fs::read_to_string(&sandbox.config).unwrap(), parent);
+    }
+
+    #[test]
+    fn config_init_copies_the_source_verbatim_without_evaluating_it() {
+        let sandbox = Sandbox::new("invalid = [");
+        let source = sandbox.root.join("work defaults.toml");
+        let template = "# Keep this comment and the line endings\r\n\
+                        ['*']\r\ndescription = '{{$ touch TEMPLATE_RAN}}'\r\n\
+                        project = '{{git_root}}'\r\n\
+                        ['^work/']\r\nproject = '{{base_dir}}'";
+        let default = sandbox.root.join("default.toml");
+        fs::write(&default, "['*']\nproject = 'Default'\n").unwrap();
+        for (dir, flag, file, env) in [
+            ("first", "--source", source.as_path(), default.as_path()),
+            (
+                "second",
+                "-s",
+                Path::new("../work defaults.toml"),
+                Path::new("relative.toml"),
+            ),
+        ] {
+            let child = sandbox.root.join(dir);
+            fs::create_dir(&child).unwrap();
+            fs::write(&source, template).unwrap();
+            let output = sandbox
+                .command()
+                .env("TOGGL_CONFIG_TEMPLATE", env)
+                .args(["-C", dir, "config", "init", flag])
+                .arg(file)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+            assert!(output.stderr.is_empty());
+            assert!(!child.join("TEMPLATE_RAN").exists());
+            assert_eq!(fs::read_to_string(&source).unwrap(), template);
+            fs::write(&source, "changed = true").unwrap();
+
+            let output = sandbox
+                .command()
+                .args(["-C", dir, "config", "--path"])
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+            let path = String::from_utf8(output.stdout).unwrap();
+            assert_eq!(fs::read_to_string(path.trim()).unwrap(), template);
+        }
+        assert_eq!(fs::read_to_string(&sandbox.config).unwrap(), "invalid = [");
+    }
+
+    #[test]
+    fn config_init_uses_the_environment_template_unless_empty() {
+        let sandbox = Sandbox::new("");
+        let source = sandbox.root.join("work defaults.toml");
+        let template = "# Work\n['*']\ndescription = '{{$ touch TEMPLATE_RAN}}'\n";
+        fs::write(&source, template).unwrap();
+        for (value, expected) in [
+            (source.as_path(), template),
+            (
+                Path::new(""),
+                include_str!("../src/config/fixtures/default.toml"),
+            ),
+        ] {
+            fs::remove_file(&sandbox.config).unwrap();
+            let output = sandbox
+                .command()
+                .env("TOGGL_CONFIG_TEMPLATE", value)
+                .args(["config", "init"])
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+            assert_eq!(fs::read_to_string(&sandbox.config).unwrap(), expected);
+            assert!(!sandbox.root.join("TEMPLATE_RAN").exists());
+        }
+    }
+
+    #[test]
+    fn config_init_skips_the_source_for_an_existing_registration() {
+        let sandbox = Sandbox::new("['*']\nproject = 'Existing'\n");
+        let original = fs::read(&sandbox.config).unwrap();
+        for args in [&[][..], &["--source", "missing.toml"]] {
+            let output = sandbox
+                .command()
+                .env("TOGGL_CONFIG_TEMPLATE", "relative.toml")
+                .args(["config", "init"])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+            assert!(String::from_utf8_lossy(&output.stdout).contains("already exists"));
+            assert_eq!(fs::read(&sandbox.config).unwrap(), original);
+        }
+    }
+
+    #[test]
+    fn config_init_rejects_unreadable_or_invalid_sources_before_creating_a_file() {
+        let sandbox = Sandbox::new("");
+        fs::remove_dir_all(&sandbox.config_root).unwrap();
+        let default = sandbox.root.join("default.toml");
+        fs::write(&default, "['*']\n").unwrap();
+        fs::write(sandbox.root.join("broken.toml"), "['*']\ntags = [").unwrap();
+        fs::create_dir(sandbox.root.join("directory")).unwrap();
+        for (source, reason) in [
+            ("missing.toml", "cannot read"),
+            ("directory", "cannot read"),
+            ("broken.toml", "invalid TOML"),
+        ] {
+            let output = sandbox
+                .command()
+                .env("TOGGL_CONFIG_TEMPLATE", &default)
+                .args(["config", "init", "--source", source])
+                .output()
+                .unwrap();
+            assert_eq!(output.status.code(), Some(1), "{output:?}");
+            assert!(output.stdout.is_empty());
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(
+                stderr.contains(source) && stderr.contains(reason),
+                "{stderr}"
+            );
+            assert!(!sandbox.config_root.exists());
+        }
+    }
+
+    #[test]
+    fn config_init_reports_bad_environment_templates_instead_of_falling_back() {
+        let sandbox = Sandbox::new("");
+        fs::remove_file(&sandbox.config).unwrap();
+        fs::write(sandbox.root.join("local.toml"), "['*']\n").unwrap();
+        fs::write(sandbox.root.join("broken.toml"), "tags = [").unwrap();
+        for (path, reason) in [
+            (PathBuf::from("local.toml"), "absolute path"),
+            (sandbox.root.join("missing.toml"), "cannot read"),
+            (sandbox.root.join("broken.toml"), "invalid TOML"),
+        ] {
+            let output = sandbox
+                .command()
+                .env("TOGGL_CONFIG_TEMPLATE", &path)
+                .args(["config", "init"])
+                .output()
+                .unwrap();
+            assert_eq!(output.status.code(), Some(1), "{output:?}");
+            assert!(output.stdout.is_empty());
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            for detail in ["TOGGL_CONFIG_TEMPLATE", path.to_str().unwrap(), reason] {
+                assert!(stderr.contains(detail), "{stderr}");
+            }
+            assert!(!sandbox.config.exists());
+        }
     }
 
     #[test]

@@ -329,8 +329,8 @@ async fn execute_subcommand(args: CommandLineArguments) -> ResultWithDefaultErro
                 path,
                 verbose,
             } => match cmd {
-                Some(ConfigSubCommand::Init) => {
-                    config::init::ConfigInitCommand::execute(edit).await?;
+                Some(ConfigSubCommand::Init { source }) => {
+                    config::init::ConfigInitCommand::execute(edit, source.as_deref()).await?;
                 }
                 Some(ConfigSubCommand::List {
                     verbose: list_verbose,

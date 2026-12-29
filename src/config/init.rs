@@ -1,18 +1,28 @@
+use std::borrow::Cow;
 use std::fs;
 use std::io::{self, Write};
 use std::path::Path;
 
 use colored::Colorize;
 
+use super::parser::read_template;
 use crate::{models::ResultWithDefaultError, utilities};
+
+const TEMPLATE_ENV: &str = "TOGGL_CONFIG_TEMPLATE";
 
 pub struct ConfigInitCommand;
 
 impl ConfigInitCommand {
-    pub async fn execute(edit: bool) -> ResultWithDefaultError<()> {
+    pub async fn execute(edit: bool, source: Option<&Path>) -> ResultWithDefaultError<()> {
         let path = super::locate::get_config_path_for_current_dir()?;
         let display_path = utilities::simplify_config_path_for_display(&path);
-        match create_if_missing(&path) {
+        let result = if path.is_file() {
+            Ok(false)
+        } else {
+            let template = initial_contents(source)?;
+            create_if_missing(&path, template.as_bytes())
+        };
+        match result {
             Ok(true) => println!("{} {}", "Created config at".green().bold(), display_path),
             Ok(false) if edit => utilities::open_path_in_editor(path)?,
             Ok(false) => println!(
@@ -30,7 +40,29 @@ impl ConfigInitCommand {
     }
 }
 
-fn create_if_missing(path: &Path) -> io::Result<bool> {
+fn initial_contents(source: Option<&Path>) -> ResultWithDefaultError<Cow<'static, str>> {
+    if let Some(path) = source {
+        return read_template(path).map(Cow::Owned);
+    }
+    let Some(value) = std::env::var_os(TEMPLATE_ENV).filter(|v| !v.is_empty()) else {
+        return Ok(Cow::Borrowed(include_str!("fixtures/default.toml")));
+    };
+
+    // A persistent default must not pick up a repository's shell macros by accident.
+    let path = Path::new(&value);
+    if !path.is_absolute() {
+        return Err(Box::new(io::Error::other(format!(
+            "{TEMPLATE_ENV} must be an absolute path, got {}. Use --source for relative paths.",
+            path.display()
+        ))));
+    }
+    match read_template(path) {
+        Ok(contents) => Ok(Cow::Owned(contents)),
+        Err(err) => Err(Box::new(io::Error::other(format!("{TEMPLATE_ENV}: {err}")))),
+    }
+}
+
+fn create_if_missing(path: &Path, template: &[u8]) -> io::Result<bool> {
     fs::create_dir_all(path.parent().unwrap())?;
     // Check and create in one operation so concurrent initializations cannot
     // overwrite a configuration that was just created or edited.
@@ -41,6 +73,6 @@ fn create_if_missing(path: &Path) -> io::Result<bool> {
         }
         Err(err) => return Err(err),
     };
-    file.write_all(include_bytes!("fixtures/default.toml"))?;
+    file.write_all(template)?;
     Ok(true)
 }

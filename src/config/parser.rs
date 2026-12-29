@@ -16,6 +16,19 @@ fn read_config(path: &Path) -> ResultWithDefaultError<String> {
     })
 }
 
+/// Check only TOML syntax. Deserializing TrackConfig would run shell macros,
+/// and serializing it again would lose comments and replace placeholders.
+pub(super) fn read_template(path: &Path) -> ResultWithDefaultError<String> {
+    let contents = read_config(path)?;
+    if let Err(err) = toml::from_str::<toml::Table>(&contents) {
+        return Err(Box::new(std::io::Error::other(format!(
+            "invalid TOML in {}: {err}",
+            path.display()
+        ))));
+    }
+    Ok(contents)
+}
+
 pub fn get_config_from_file<P: AsRef<Path>>(path: P) -> ResultWithDefaultError<TrackConfig> {
     let path = path.as_ref();
     let contents = read_config(path)?;

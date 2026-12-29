@@ -414,7 +414,14 @@ pub enum ConfigSubCommand {
     /// Give this directory its own configuration.
     ///
     /// Existing configurations in this directory or its parents are left untouched.
-    Init,
+    Init {
+        /// Copy a TOML file without expanding macros [env: TOGGL_CONFIG_TEMPLATE]
+        ///
+        /// --source takes priority and may be relative. The environment variable
+        /// must be an absolute path. If unset or empty, the built-in template is used.
+        #[arg(short, long, value_name = "FILE")]
+        source: Option<PathBuf>,
+    },
     /// List directories with their own configuration.
     ///
     /// A star marks the current source, which may be a parent directory.

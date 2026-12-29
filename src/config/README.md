@@ -36,6 +36,41 @@ billable = false
 # profile = "default"
 ```
 
+## Start from your own template
+
+Keep your preferred settings in a TOML file. To reuse it by default, add
+this line to your shell's startup file:
+
+```sh
+export TOGGL_CONFIG_TEMPLATE="$HOME/templates/work.toml"
+```
+
+`toggl config init` chooses a template in this order:
+
+1. `--source <FILE>` (`-s`) for a one-off override. Relative paths resolve
+   from the working directory, after applying `-C`.
+2. `TOGGL_CONFIG_TEMPLATE`, which must be an absolute path so changing
+   directories can't silently select another file.
+3. The built-in template if the variable is unset or empty.
+
+In a new directory, choose one of these commands:
+
+```sh
+toggl config init                               # Use the work template
+toggl config init -s ~/templates/personal.toml  # Override it for this directory
+TOGGL_CONFIG_TEMPLATE= toggl config init        # Use the built-in template once
+```
+
+`init` checks TOML syntax and copies the selected file exactly, without
+expanding macros or adding built-in settings. An unreadable or invalid file
+stops initialization instead of falling back to another template.
+
+If the directory already has its own configuration, `init` skips template
+selection entirely. Later edits to a template never change existing files.
+
+Only copy templates you trust. [Shell commands](#shell-commands) can run
+when you preview or use the new configuration.
+
 ## Macros
 
 Use macros in `description`, `project`, `task`, `workspace` and individual
