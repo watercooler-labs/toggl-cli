@@ -125,6 +125,10 @@ projects outside the configured workspace are rejected before creating an entry.
 
 ### Inspect directory configuration
 
+Run `toggl config init` to give the current directory its own configuration,
+even if it inherits one from a parent. This leaves the parent's file untouched.
+Running `init` again won't overwrite your changes.
+
 `toggl config` shows the nearest configuration as resolved TOML and marks the
 active block. `toggl config active` shows only that block. Add `-v` or `--verbose`
 to see whether the configuration is defined for the current directory or

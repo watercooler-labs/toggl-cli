@@ -1,40 +1,46 @@
-use crate::{models::ResultWithDefaultError, utilities};
+use std::fs;
+use std::io::{self, Write};
+use std::path::Path;
+
 use colored::Colorize;
+
+use crate::{models::ResultWithDefaultError, utilities};
 
 pub struct ConfigInitCommand;
 
 impl ConfigInitCommand {
     pub async fn execute(edit: bool) -> ResultWithDefaultError<()> {
-        let config_path = super::locate::locate_config_path();
-        match config_path {
-            Ok(path) => {
-                if edit {
-                    utilities::open_path_in_editor(path)?;
-                } else {
-                    let display_path = utilities::simplify_config_path_for_display(path.as_path());
-                    println!(
-                        "{} {}",
-                        "Config file already exists at".yellow(),
-                        display_path
-                    );
-                    return Ok(());
-                }
-            }
-            Err(_) => {
-                let default_config = include_bytes!("./fixtures/default.toml");
-                let config_path = super::locate::get_config_path_for_current_dir()?;
-                let config_dir = config_path.parent().unwrap();
-                let display_config_path = utilities::simplify_config_path_for_display(config_dir);
-                let msg = format!(
-                    "{} {}",
-                    "Created config at".green().bold(),
-                    display_config_path
-                );
-                std::fs::create_dir_all(config_dir).expect("failed to create config directory");
-                std::fs::write(config_path, default_config).expect("failed to write config");
-                println!("{msg}");
+        let path = super::locate::get_config_path_for_current_dir()?;
+        let display_path = utilities::simplify_config_path_for_display(&path);
+        match create_if_missing(&path) {
+            Ok(true) => println!("{} {}", "Created config at".green().bold(), display_path),
+            Ok(false) if edit => utilities::open_path_in_editor(path)?,
+            Ok(false) => println!(
+                "{} {}",
+                "Config file already exists at".yellow(),
+                display_path
+            ),
+            Err(err) => {
+                return Err(Box::new(io::Error::other(format!(
+                    "cannot create config {display_path}: {err}"
+                ))));
             }
         }
         Ok(())
     }
+}
+
+fn create_if_missing(path: &Path) -> io::Result<bool> {
+    fs::create_dir_all(path.parent().unwrap())?;
+    // Check and create in one operation so concurrent initializations cannot
+    // overwrite a configuration that was just created or edited.
+    let mut file = match fs::File::create_new(path) {
+        Ok(file) => file,
+        Err(err) if err.kind() == io::ErrorKind::AlreadyExists && path.is_file() => {
+            return Ok(false)
+        }
+        Err(err) => return Err(err),
+    };
+    file.write_all(include_bytes!("fixtures/default.toml"))?;
+    Ok(true)
 }

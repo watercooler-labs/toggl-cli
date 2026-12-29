@@ -411,7 +411,9 @@ pub enum Entity {
 
 #[derive(Debug, Subcommand)]
 pub enum ConfigSubCommand {
-    /// Initialize a configuration file.
+    /// Give this directory its own configuration.
+    ///
+    /// Existing configurations in this directory or its parents are left untouched.
     Init,
     /// List directories with their own configuration.
     ///

@@ -361,6 +361,56 @@ mod isolated_config {
     }
 
     #[test]
+    fn config_init_registers_a_child_without_replacing_either_configuration() {
+        let parent = "['*']\nproject = 'Parent'\n";
+        let sandbox = Sandbox::new(parent);
+        fs::create_dir_all(sandbox.root.join("child/nested")).unwrap();
+        let run = |dir: &str, args: &[&str]| {
+            let output = sandbox
+                .command()
+                .env_remove("CLICOLOR_FORCE")
+                .env("VISUAL", "/bin/echo")
+                .args(["-C", dir, "config"])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+            String::from_utf8(output.stdout).unwrap()
+        };
+        let path = |dir: &str| PathBuf::from(run(dir, &["--path"]).trim());
+        assert_eq!(path("child"), sandbox.config);
+        run("child", &["init"]);
+        let child = path("child");
+        assert_ne!(child, sandbox.config);
+        assert_eq!(
+            fs::read_to_string(&child).unwrap(),
+            include_str!("../src/config/fixtures/default.toml")
+        );
+
+        let customized = "['*']\nproject = 'Child'\n";
+        fs::write(&child, customized).unwrap();
+        assert!(run("child", &["init"]).contains("already exists"));
+        assert_eq!(
+            run("child", &["--edit", "init"]).trim(),
+            child.to_str().unwrap()
+        );
+        assert_eq!(path("child/nested"), child);
+        assert_eq!(path("."), sandbox.config);
+        for args in [&[][..], &["active"]] {
+            for (dir, expected) in [
+                (".", "Parent"),
+                ("child", "Child"),
+                ("child/nested", "Child"),
+            ] {
+                let config: toml::Table = toml::from_str(&run(dir, args)).unwrap();
+                assert_eq!(config["*"]["project"].as_str(), Some(expected));
+            }
+        }
+        assert_eq!(fs::read_to_string(&child).unwrap(), customized);
+        assert_eq!(fs::read_to_string(&sandbox.config).unwrap(), parent);
+    }
+
+    #[test]
     fn config_list_marks_only_the_nearest_source_without_evaluating_templates() {
         use std::os::unix::fs::PermissionsExt;
 

@@ -65,11 +65,15 @@ impl ConfigLocation {
     }
 }
 
-pub fn get_config_path_for_current_dir() -> ResultWithDefaultError<PathBuf> {
-    let config_root = get_config_root();
-    let path = std::env::current_dir().expect("failed to get current directory");
-    let directory = path.to_str().expect("Could not convert path to string");
-    Ok(get_encoded_config_path(&config_root, directory))
+pub(super) fn get_config_path_for_current_dir() -> ResultWithDefaultError<PathBuf> {
+    let path = std::env::current_dir()
+        .map_err(|err| Box::new(err) as Box<dyn std::error::Error + Send>)?;
+    let Some(directory) = path.to_str() else {
+        return Err(Box::new(io::Error::other(
+            "Cannot initialize configuration: the directory path is not valid UTF-8",
+        )));
+    };
+    Ok(get_encoded_config_path(&get_config_root(), directory))
 }
 
 pub(super) fn get_config_root() -> PathBuf {
