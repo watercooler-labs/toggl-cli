@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.7.1 — 2026-12-29
+
+### Added
+
+- `toggl continue <ID>` resumes a stopped entry even after it drops out of
+  recent history. Copy the ID from `toggl list -v`. A missing or already
+  running entry leaves the current timer untouched
+  ([#137](https://github.com/watercooler-labs/toggl-cli/issues/137)).
+- `toggl config list` shows all configured directories and marks the one
+  in use without running templates. Add `-v` for file paths or `--json`
+  for scripts ([#135](https://github.com/watercooler-labs/toggl-cli/issues/135)).
+- `toggl config init --source FILE` copies a TOML template without expanding
+  macros. Set `TOGGL_CONFIG_TEMPLATE` to an absolute path to reuse a template
+  by default. Only use trusted templates: previewing or using a configuration
+  can run shell commands even in inactive blocks. See the
+  [configuration guide](src/config/README.md)
+  ([#133](https://github.com/watercooler-labs/toggl-cli/issues/133),
+  [#134](https://github.com/watercooler-labs/toggl-cli/issues/134)).
+
+### Fixed
+
+- When branch patterns overlap, the **first match in file order** now wins
+  for both time entry defaults and profile selection. Put specific patterns
+  before broader ones and check the result with `toggl config active`.
+- `toggl config init` can now give a subdirectory its own configuration
+  without changing the parent's file or overwriting an existing local file.
+
+### Compatibility and packaging
+
+- `toggl config` and `toggl config active` now print resolved TOML instead
+  of `key: value` lines. Both mark the active block; `active` shows only that
+  block. Add `-v` to see the source directory on stderr
+  ([#138](https://github.com/watercooler-labs/toggl-cli/issues/138)).
+- Stable GitHub releases now trigger crates.io Trusted Publishing and, for
+  the latest release, a tested update to the [Homebrew tap](https://github.com/watercooler-labs/homebrew-pkg).
+  Install with `brew install watercooler-labs/pkg/toggl-cli`
+  ([#131](https://github.com/watercooler-labs/toggl-cli/pull/131),
+  [#132](https://github.com/watercooler-labs/toggl-cli/pull/132)).
+
 ## 0.7.0 — 2026-12-26
 
 ### Added
