@@ -384,6 +384,8 @@ mod isolated_config {
 billable = false
 ['^feature/']
 billable = false
+['^\w+/']
+billable = false
 ['^feature/fix$']
 billable = false
 [main]
@@ -424,7 +426,9 @@ billable = true
             if pattern != "*" {
                 assert!(all.starts_with("['*'] # default\n"), "{all}");
             }
-            assert_eq!(toml::from_str::<toml::Table>(&all).unwrap(), expected);
+            let listed: toml::Table = toml::from_str(&all).unwrap();
+            assert_eq!(listed, expected);
+            assert!(listed.keys().eq(expected.keys()), "{all}");
             let selected: toml::Table = toml::from_str(&active).unwrap();
             assert_eq!(selected.len(), 1);
             assert_eq!(selected[pattern], expected[pattern]);

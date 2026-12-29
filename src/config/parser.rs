@@ -1,5 +1,6 @@
-use std::{collections::BTreeMap, path::Path};
+use std::path::Path;
 
+use indexmap::IndexMap;
 use serde::Deserialize;
 
 use crate::{models::ResultWithDefaultError, utilities};
@@ -48,9 +49,8 @@ fn profile_for_branch(
         profile: Option<String>,
     }
 
-    // Match TrackConfig's TOML table ordering and whole-block selection: a
-    // matching branch without a profile does not inherit the default's profile.
-    let configs: BTreeMap<String, ProfileConfig> = toml::from_str(contents)
+    // Keep file order: the first matching block wins, even if it has no profile.
+    let configs: IndexMap<String, ProfileConfig> = toml::from_str(contents)
         .map_err(|err| Box::new(err) as Box<dyn std::error::Error + Send>)?;
     if let Some(branch) = branch {
         for (pattern, config) in &configs {
@@ -86,6 +86,19 @@ mod tests {
             Some("work")
         );
         assert_eq!(profile_for_branch(config, Some("main")).unwrap(), None);
+    }
+
+    #[test]
+    fn overlapping_profile_filters_use_the_first_match_in_file_order() {
+        let specific = "['^feature/']\nprofile = 'code'\n";
+        let general = "['^\\w+/']\nprofile = 'review'\n";
+        for (first, second, expected) in
+            [(specific, general, "code"), (general, specific, "review")]
+        {
+            let contents = format!("['*']\nprofile = 'fallback'\n{first}{second}");
+            let selected = profile_for_branch(&contents, Some("feature/fix")).unwrap();
+            assert_eq!(selected.as_deref(), Some(expected));
+        }
     }
 
     #[test]
