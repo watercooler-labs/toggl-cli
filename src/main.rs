@@ -173,7 +173,11 @@ async fn execute_subcommand(args: CommandLineArguments) -> ResultWithDefaultErro
                 .await?
             }
 
+            Continue { id: Some(id), .. } => {
+                ContinueCommand::execute_by_id(get_default_api_client()?, id).await?
+            }
             Continue {
+                id: None,
                 interactive,
                 verbose,
             } => {

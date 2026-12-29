@@ -438,7 +438,7 @@ Commands:
   logout       Clear the selected profile's stored token and cached metadata
   start        Start a time entry using configured defaults (use -i for interactive mode)
   log          Log a completed time entry without interrupting the running timer
-  continue     Resume the first stopped entry in your history
+  continue     Resume a time entry by ID (default: the first stopped entry in your history)
   project      List, create, rename or delete projects
   tag          List, create, rename or delete tags in the default workspace
   edit         Edit a time entry (without edit flags, open $VISUAL, $EDITOR, or vim)

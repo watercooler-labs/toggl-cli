@@ -52,6 +52,8 @@ fn help_explains_what_happens_without_arguments() {
             &["continue", "--help"],
             &[
                 "first stopped entry",
+                "[ID]",
+                "toggl list -v",
                 "relative start time",
                 "--verbose",
                 "requires --interactive",
@@ -120,6 +122,7 @@ fn list_help_explains_time_entry_rows_and_date_filters() {
         let output = binary().args(args).output().unwrap();
         assert!(output.status.success(), "{args:?}");
         let help = String::from_utf8(output.stdout).unwrap();
+        assert!(help.contains("toggl continue <ID>"), "{help}");
         assert!(help.contains("toggl edit <ID>"), "{help}");
         assert!(help.contains("toggl delete <ID>"), "{help}");
         assert!(help.contains("relative start times"), "{help}");

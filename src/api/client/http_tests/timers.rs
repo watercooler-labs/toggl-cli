@@ -212,6 +212,73 @@ async fn continue_cold_requests_use_dedicated_history_and_preserve_unhydrated_id
 }
 
 #[tokio::test]
+async fn continue_by_id_reads_the_source_directly_and_starts_a_new_timer() {
+    let mut server = Server::start(5, |request| {
+        let body = match request_path(request) {
+            "/me/time_entries/4200000001" => {
+                let mut source = entry(4_200_000_001, false);
+                source["workspace_id"] = json!(73);
+                source["created_with"] = json!("another client");
+                source
+            }
+            "/me?with_related_data=true" => bootstrap(),
+            "/me/time_entries/current" => entry(42, true),
+            "/workspaces/1/time_entries/42/stop" => entry(42, false),
+            "/time_entries" => entry(43, true),
+            path => panic!("unexpected request {path}"),
+        };
+        (200, body.to_string())
+    })
+    .await;
+    ContinueCommand::execute_by_id(server.client(), 4_200_000_001)
+        .await
+        .unwrap();
+    let requests = server.finish().await;
+    assert_eq!(
+        request_lines(&requests),
+        [
+            "GET /me/time_entries/4200000001 HTTP/1.1",
+            "GET /me?with_related_data=true HTTP/1.1",
+            "GET /me/time_entries/current HTTP/1.1",
+            "PATCH /workspaces/1/time_entries/42/stop HTTP/1.1",
+            "POST /time_entries HTTP/1.1",
+        ]
+    );
+    let body = request_body(&requests[4]);
+    assert_eq!(body["description"], "entry 4200000001");
+    assert_eq!(body["workspace_id"], 73);
+    assert_eq!(body["project_id"], 90);
+    assert_eq!(body["task_id"], 91);
+    assert_eq!(body["tags"], json!(["retained"]));
+    assert_eq!(body["billable"], true);
+    assert_ne!(body["id"], 4_200_000_001_i64);
+    assert!(body.get("user_id").is_none());
+    assert!(body.get("uid").is_none());
+    assert_eq!(body["created_with"], crate::constants::CLIENT_NAME);
+    assert!(body["stop"].is_null());
+    let start: Timestamp = body["start"].as_str().unwrap().parse().unwrap();
+    assert_eq!(body["duration"], -start.as_second());
+}
+
+#[tokio::test]
+async fn continue_by_id_never_falls_back_or_stops_on_an_unusable_source() {
+    for (status, body, should_fail) in [
+        (404, "not found".to_string(), false),
+        (200, entry(41, true).to_string(), false),
+        (503, "unavailable".to_string(), true),
+        (200, "null".to_string(), true),
+    ] {
+        let mut server = Server::start(1, move |_| (status, body.clone())).await;
+        let result = ContinueCommand::execute_by_id(server.client(), 41).await;
+        assert_eq!(result.is_err(), should_fail, "{status}: {result:?}");
+        assert_eq!(
+            request_lines(&server.finish().await),
+            ["GET /me/time_entries/41 HTTP/1.1"]
+        );
+    }
+}
+
+#[tokio::test]
 async fn start_validation_and_cancellation_make_no_mutations() {
     for case in [
         "project",

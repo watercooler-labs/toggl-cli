@@ -9,7 +9,7 @@ const CONFIG_VERBOSE_HELP: &str = "Show which directory defines the configuratio
 const LIST_HELP: &str = "\
 Time entries appear in the order returned by Toggl, with relative start times.
 Use --verbose for local start and stop times and the ID you can pass to
-'toggl edit <ID>' or 'toggl delete <ID>'.
+'toggl continue <ID>', 'toggl edit <ID>' or 'toggl delete <ID>'.
 
 Date filters apply only to time entries and use the entry's start date.
 Put the flags before the optional 'time-entry' subcommand.
@@ -180,8 +180,14 @@ pub enum Command {
         #[command(flatten)]
         entry: EntryArgs,
     },
-    /// Resume the first stopped entry in your history
+    /// Resume a time entry by ID (default: the first stopped entry in your history)
     Continue {
+        /// ID of a stopped time entry from 'toggl list -v'
+        #[arg(
+            conflicts_with_all = ["interactive", "verbose"],
+            value_parser = clap::value_parser!(i64).range(1..)
+        )]
+        id: Option<i64>,
         /// Pick an entry by duration, description and relative start time
         #[arg(short, long)]
         interactive: bool,
@@ -540,6 +546,32 @@ mod tests {
     }
 
     #[test]
+    fn continue_accepts_an_optional_id_instead_of_the_picker() {
+        for (args, expected) in [
+            (vec!["toggl", "continue"], None),
+            (vec!["toggl", "continue", "4200000001"], Some(4_200_000_001)),
+        ] {
+            let parsed = CommandLineArguments::try_parse_from(args).unwrap();
+            assert!(matches!(
+                parsed.cmd,
+                Some(Command::Continue {
+                    id,
+                    interactive: false,
+                    verbose: false,
+                }) if id == expected
+            ));
+        }
+        for flag in ["-i", "--interactive", "-iv", "--verbose"] {
+            let err = CommandLineArguments::try_parse_from(["toggl", "continue", "42", flag])
+                .unwrap_err();
+            assert_eq!(err.kind(), clap::error::ErrorKind::ArgumentConflict);
+        }
+        for id in ["0", "not-an-id", "9223372036854775808"] {
+            assert!(CommandLineArguments::try_parse_from(["toggl", "continue", id]).is_err());
+        }
+    }
+
+    #[test]
     fn verbose_continue_requires_interactive_selection() {
         for flags in [vec!["-iv"], vec!["--verbose", "--interactive"]] {
             let args = CommandLineArguments::try_parse_from(
@@ -549,6 +581,7 @@ mod tests {
             assert!(matches!(
                 args.cmd,
                 Some(Command::Continue {
+                    id: None,
                     interactive: true,
                     verbose: true
                 })

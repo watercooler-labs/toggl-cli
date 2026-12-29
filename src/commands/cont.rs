@@ -1,5 +1,5 @@
 use crate::api::client::ApiClient;
-use crate::api::models::NetworkTimeEntry;
+use crate::api::models::{NetworkTimeEntry, TimerContext};
 use crate::commands::stop::stop_current_timer;
 use crate::models::ResultWithDefaultError;
 use crate::picker::{ItemPicker, PickableItem};
@@ -10,6 +10,21 @@ use jiff::Timestamp;
 pub struct ContinueCommand;
 
 impl ContinueCommand {
+    pub async fn execute_by_id(api_client: impl ApiClient, id: i64) -> ResultWithDefaultError<()> {
+        let Some(fetched) = api_client.get_time_entry(id).await? else {
+            println!("{}", format!("No time entry found with id {id}").yellow());
+            return Ok(());
+        };
+        let entry = fetched.entry;
+        if entry.duration < 0 {
+            println!("{}", format!("Time entry {id} is already running").yellow());
+            return Ok(());
+        }
+
+        let context = api_client.get_time_entry_context(&entry).await?;
+        continue_entry(&api_client, &context, entry).await
+    }
+
     pub async fn execute(
         api_client: impl ApiClient,
         picker: Option<Box<dyn ItemPicker>>,
@@ -47,31 +62,39 @@ impl ContinueCommand {
             }
         };
 
-        match time_entry_to_continue {
-            None => println!("{}", "No time entry to continue".red()),
-            Some(time_entry) => {
-                // Resolve a candidate (and allow cancellation) before stopping anything.
-                stop_current_timer(&api_client, &context).await?;
-                let start = Timestamp::now();
-                let mut continued_entry = NetworkTimeEntry {
-                    start,
-                    stop: None,
-                    duration: -start.as_second(),
-                    created_with: Some(crate::constants::CLIENT_NAME.to_string()),
-                    ..time_entry
-                };
-                continued_entry.id = api_client
-                    .create_network_time_entry(continued_entry.clone())
-                    .await?;
-                println!(
-                    "{}\n{}",
-                    "Time entry continued successfully".green(),
-                    context.hydrate_time_entry(&continued_entry)
-                );
-            }
-        }
-        Ok(())
+        let Some(entry) = time_entry_to_continue else {
+            println!("{}", "No time entry to continue".red());
+            return Ok(());
+        };
+        continue_entry(&api_client, &context, entry).await
     }
+}
+
+async fn continue_entry(
+    api_client: &impl ApiClient,
+    context: &TimerContext,
+    entry: NetworkTimeEntry,
+) -> ResultWithDefaultError<()> {
+    // Resolve a candidate (and allow cancellation) before stopping anything.
+    stop_current_timer(api_client, context).await?;
+    let start = Timestamp::now();
+    let mut continued_entry = NetworkTimeEntry {
+        id: -1,
+        start,
+        stop: None,
+        duration: -start.as_second(),
+        created_with: Some(crate::constants::CLIENT_NAME.to_string()),
+        ..entry
+    };
+    continued_entry.id = api_client
+        .create_network_time_entry(continued_entry.clone())
+        .await?;
+    println!(
+        "{}\n{}",
+        "Time entry continued successfully".green(),
+        context.hydrate_time_entry(&continued_entry)
+    );
+    Ok(())
 }
 
 fn get_first_stopped_time_entry(time_entries: Vec<NetworkTimeEntry>) -> Option<NetworkTimeEntry> {
