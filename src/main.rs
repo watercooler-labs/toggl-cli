@@ -323,16 +323,20 @@ async fn execute_subcommand(args: CommandLineArguments) -> ResultWithDefaultErro
                 cmd,
                 edit,
                 path,
+                verbose,
             } => match cmd {
-                Some(config_command) => match config_command {
-                    ConfigSubCommand::Init => {
-                        config::init::ConfigInitCommand::execute(edit).await?;
-                    }
-                    ConfigSubCommand::Active => {
-                        config::active::ConfigActiveCommand::execute().await?;
-                    }
-                },
-                None => config::manage::ConfigManageCommand::execute(delete, edit, path).await?,
+                Some(ConfigSubCommand::Init) => {
+                    config::init::ConfigInitCommand::execute(edit).await?;
+                }
+                Some(ConfigSubCommand::Active {
+                    verbose: active_verbose,
+                }) => {
+                    config::active::ConfigActiveCommand::execute(verbose || active_verbose).await?;
+                }
+                None => {
+                    config::manage::ConfigManageCommand::execute(delete, edit, path, verbose)
+                        .await?;
+                }
             },
             Completions { shell } => {
                 clap_complete::generate(

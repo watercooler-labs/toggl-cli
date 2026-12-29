@@ -25,11 +25,15 @@ fn help_explains_what_happens_without_arguments() {
             &[
                 "With no arguments, show the nearest configuration",
                 "mark the active block",
+                "-v, --verbose",
             ],
         ),
         (
             &["config", "active", "--help"],
-            &["The default block applies outside Git repositories"],
+            &[
+                "The default block applies outside Git repositories",
+                "-v, --verbose",
+            ],
         ),
         (
             &["logout", "--help"],
@@ -341,6 +345,35 @@ mod isolated_config {
             .unwrap();
         assert!(output.status.success());
         assert!(!sandbox.config.exists());
+    }
+
+    #[test]
+    fn verbose_config_distinguishes_local_and_inherited_configuration_on_stderr() {
+        let sandbox = Sandbox::new("['*']\nproject = 'Example'\n[main]\n");
+        std::fs::create_dir_all(sandbox.root.join("child/nested")).unwrap();
+        let run = |dir: &str, args: &[&str]| {
+            let output = sandbox
+                .command()
+                .args(["-C", dir, "config"])
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{args:?}: {output:?}");
+            output
+        };
+        for (dir, source) in [(".", "defined for"), ("child/nested", "inherited from")] {
+            let expected = format!("# Configuration {source} {}\n\n", sandbox.root.display());
+            for args in [&[][..], &["active"][..], &["--path"][..]] {
+                let plain = run(dir, args);
+                assert!(plain.stderr.is_empty());
+                for flag in ["-v", "--verbose"] {
+                    let verbose = run(dir, &[args, &[flag]].concat());
+                    assert_eq!(verbose.stdout, plain.stdout);
+                    assert_eq!(verbose.stderr, expected.as_bytes());
+                }
+            }
+            assert_eq!(run(dir, &["-v", "active"]).stderr, expected.as_bytes());
+        }
     }
 
     #[test]

@@ -1,36 +1,58 @@
+use std::io::{self, IsTerminal};
 use std::path::{Path, PathBuf};
 
-use crate::{error::ConfigError, models::ResultWithDefaultError};
 use base64::{engine::general_purpose, Engine as _};
+use colored::Colorize;
 
-pub fn locate_config_path() -> ResultWithDefaultError<PathBuf> {
-    let config_root = get_config_root();
+use crate::{error::ConfigError, models::ResultWithDefaultError};
 
-    let mut config_path = std::env::current_dir().expect("failed to get current directory");
-    let mut config_filename = get_encoded_config_path(&config_root, &config_path);
-
-    while !config_filename.exists() {
-        if !config_path.pop() {
-            return Err(Box::new(ConfigError::FileNotFound));
-        }
-        config_filename = get_encoded_config_path(&config_root, &config_path);
-    }
-    Ok(config_filename)
+struct ConfigLocation {
+    directory: PathBuf,
+    file: PathBuf,
+    inherited: bool,
 }
 
-pub fn locate_tracked_path() -> ResultWithDefaultError<PathBuf> {
+fn locate_config() -> ResultWithDefaultError<ConfigLocation> {
     let config_root = get_config_root();
-
-    let mut config_path = std::env::current_dir().expect("failed to get current directory");
-    let mut config_filename = get_encoded_config_path(&config_root, &config_path);
-
-    while !config_filename.exists() {
-        if !config_path.pop() {
-            return Err(Box::new(ConfigError::FileNotFound));
+    let current = std::env::current_dir()
+        .map_err(|err| Box::new(err) as Box<dyn std::error::Error + Send>)?;
+    for directory in current.ancestors() {
+        let file = get_encoded_config_path(&config_root, directory);
+        if file.exists() {
+            return Ok(ConfigLocation {
+                directory: directory.to_path_buf(),
+                file,
+                inherited: directory != current.as_path(),
+            });
         }
-        config_filename = get_encoded_config_path(&config_root, &config_path);
     }
-    Ok(config_path)
+    Err(Box::new(ConfigError::FileNotFound))
+}
+
+pub fn locate_config_path() -> ResultWithDefaultError<PathBuf> {
+    Ok(locate_config()?.file)
+}
+
+pub(super) fn locate_tracked_path() -> ResultWithDefaultError<PathBuf> {
+    Ok(locate_config()?.directory)
+}
+
+pub(super) fn locate_config_for_display(verbose: bool) -> ResultWithDefaultError<PathBuf> {
+    let location = locate_config()?;
+    if verbose {
+        let label = if location.inherited {
+            "# Configuration inherited from"
+        } else {
+            "# Configuration defined for"
+        };
+        let directory = location.directory.display();
+        if io::stderr().is_terminal() {
+            eprintln!("{} {}\n", label.dimmed(), directory.to_string().cyan());
+        } else {
+            eprintln!("{label} {directory}\n");
+        }
+    }
+    Ok(location.file)
 }
 
 pub fn get_config_path_for_current_dir() -> ResultWithDefaultError<PathBuf> {

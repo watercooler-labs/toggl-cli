@@ -126,7 +126,10 @@ projects outside the configured workspace are rejected before creating an entry.
 ### Inspect directory configuration
 
 `toggl config` shows the nearest configuration as resolved TOML and marks the
-active block. `toggl config active` shows only that block.
+active block. `toggl config active` shows only that block. Add `-v` or `--verbose`
+to see whether the configuration is defined for the current directory or
+inherited from a parent. This note goes to stderr, leaving stdout unchanged.
+Use `toggl config --path` to find the stored TOML file.
 
 ### List time entries
 

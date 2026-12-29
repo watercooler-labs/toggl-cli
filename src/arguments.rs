@@ -4,6 +4,8 @@ use clap::{CommandFactory, Parser, Subcommand};
 use clap_complete::Shell;
 use jiff::civil::Date;
 
+const CONFIG_VERBOSE_HELP: &str = "Show which directory defines the configuration (on stderr)";
+
 const LIST_HELP: &str = "\
 Time entries appear in the order returned by Toggl, with relative start times.
 Use --verbose for local start and stop times and the ID you can pass to
@@ -246,6 +248,8 @@ pub enum Command {
         /// Print the path of the configuration file
         #[arg(short, long)]
         path: bool,
+        #[arg(short, long, help = CONFIG_VERBOSE_HELP)]
+        verbose: bool,
         #[command(subcommand)]
         cmd: Option<ConfigSubCommand>,
     },
@@ -407,7 +411,10 @@ pub enum ConfigSubCommand {
     ///
     /// The default block applies outside Git repositories and when no
     /// branch filter matches.
-    Active,
+    Active {
+        #[arg(short, long, help = CONFIG_VERBOSE_HELP)]
+        verbose: bool,
+    },
 }
 
 #[cfg(test)]

@@ -7,8 +7,13 @@ use crate::{models::ResultWithDefaultError, utilities};
 pub struct ConfigManageCommand;
 
 impl ConfigManageCommand {
-    pub async fn execute(delete: bool, edit: bool, show_path: bool) -> ResultWithDefaultError<()> {
-        let path = super::locate::locate_config_path()?;
+    pub async fn execute(
+        delete: bool,
+        edit: bool,
+        show_path: bool,
+        verbose: bool,
+    ) -> ResultWithDefaultError<()> {
+        let path = super::locate::locate_config_for_display(verbose)?;
         let display_path = utilities::simplify_config_path_for_display(path.as_path());
 
         if delete {
