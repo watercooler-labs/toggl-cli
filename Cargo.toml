@@ -37,6 +37,7 @@ sha2 = "0.10.9"
 directories = "6.0.0"
 regex = "1.13.2"
 toml = "1.2.3"
+toml_writer = "1.2.0"
 
 # API
 serde = { version = "1.0.230", features = ["derive"] }

@@ -123,6 +123,11 @@ The project determines the workspace. Without a project, `log` uses the
 configured workspace or your account default. Ambiguous project names and
 projects outside the configured workspace are rejected before creating an entry.
 
+### Inspect directory configuration
+
+`toggl config` shows the nearest configuration as resolved TOML and marks the
+active block. `toggl config active` shows only that block.
+
 ### List time entries
 
 `toggl list` and `toggl list time-entry` show each entry's duration, description

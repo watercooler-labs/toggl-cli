@@ -13,7 +13,7 @@ fn config_tasks_are_scoped_to_the_configured_project() {
                 task: Some("Development".into()),
                 ..Default::default()
             },
-            configs: Vec::new(),
+            ..Default::default()
         };
         let entry = config
             .get_default_entry(crate::test_support::entities())
@@ -23,12 +23,29 @@ fn config_tasks_are_scoped_to_the_configured_project() {
 }
 
 #[test]
-fn invalid_branch_regex_returns_an_error() {
-    let config = TrackConfig {
-        default: BranchConfig::default(),
-        configs: vec![("[".into(), BranchConfig::default())],
+fn both_displays_and_new_entries_use_the_selected_block() {
+    let settings = BranchConfig {
+        description: Some("Selected".into()),
+        ..Default::default()
     };
-    assert!(config.get_branch_config(Some("main")).is_err());
+    let config = TrackConfig {
+        configs: vec![("^example$".into(), settings)],
+        active_index: Some(0),
+        ..Default::default()
+    };
+    let active = config.active_block();
+    assert!(config.to_string().contains(&active.to_string()));
+    assert!(active.to_string().ends_with(&active.settings.to_string()));
+    let entry = config
+        .get_default_entry(crate::test_support::entities())
+        .unwrap();
+    assert_eq!(entry.description, "Selected");
+}
+
+#[test]
+fn invalid_branch_regex_returns_an_error() {
+    let configs = vec![("[".into(), BranchConfig::default())];
+    assert!(TrackConfig::matching_index(&configs, Some("main")).is_err());
 }
 
 #[test]
@@ -43,7 +60,7 @@ fn unknown_optional_config_projects_and_tasks_keep_existing_fallbacks() {
                 task: Some(task.into()),
                 ..Default::default()
             },
-            configs: Vec::new(),
+            ..Default::default()
         };
         let entry = config
             .get_default_entry(crate::test_support::entities())

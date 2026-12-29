@@ -22,7 +22,14 @@ fn help_explains_what_happens_without_arguments() {
         (&["list", "--help"], &["List time entries (default)"]),
         (
             &["config", "--help"],
-            &["With no arguments, show all settings"],
+            &[
+                "With no arguments, show the nearest configuration",
+                "mark the active block",
+            ],
+        ),
+        (
+            &["config", "active", "--help"],
+            &["The default block applies outside Git repositories"],
         ),
         (
             &["logout", "--help"],
@@ -334,6 +341,93 @@ mod isolated_config {
             .unwrap();
         assert!(output.status.success());
         assert!(!sandbox.config.exists());
+    }
+
+    #[test]
+    fn config_views_mark_the_same_block_and_round_trip_as_toml() {
+        // Identical settings and overlapping filters must still yield one active header.
+        let contents = r#"
+['*']
+billable = false
+['^feature/']
+billable = false
+['^feature/fix$']
+billable = false
+[main]
+workspace = "default"
+description = "A \"quoted\" title\nwith another line"
+project = "Example"
+tags = ["one, two", '#three']
+billable = true
+["^dev's/\\d+.*"]
+task = "  Development  "
+profile = "work"
+billable = true
+"#;
+        let sandbox = Sandbox::new(contents);
+        let expected: toml::Table = toml::from_str(contents).unwrap();
+        let run = |args: &[&str]| {
+            let output = sandbox
+                .command()
+                .env_remove("CLICOLOR_FORCE")
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            String::from_utf8(output.stdout).unwrap()
+        };
+        let check = |pattern: &str, header: &str| {
+            let all = run(&["config"]);
+            let active = run(&["config", "active"]);
+            assert_eq!(all.matches("# active").count(), 1, "{all}");
+            assert_eq!(active.lines().next(), Some(header));
+            assert!(all.contains(&active), "{all}");
+            assert!(active.contains("# workspace = \"default\"\n"));
+            assert!(active.contains("# profile = \"default\"\n"));
+            if pattern != "*" {
+                assert!(all.starts_with("['*'] # default\n"), "{all}");
+            }
+            assert_eq!(toml::from_str::<toml::Table>(&all).unwrap(), expected);
+            let selected: toml::Table = toml::from_str(&active).unwrap();
+            assert_eq!(selected.len(), 1);
+            assert_eq!(selected[pattern], expected[pattern]);
+        };
+
+        check("*", "['*'] # active (default)");
+        let init = Command::new("git")
+            .current_dir(&sandbox.root)
+            .args(["init", "-q", "-b", "feature/fix"])
+            .status()
+            .unwrap();
+        assert!(init.success());
+        check("^feature/", "['^feature/'] # active");
+    }
+
+    #[test]
+    fn config_colors_preserve_the_plain_toml() {
+        let sandbox = Sandbox::new("['*']\nprofile = 'work'\n[main]\nworkspace = 'Team'\n");
+        let ansi = regex::Regex::new(r"\x1b\[[0-9;]*m").unwrap();
+        for args in [&["config"][..], &["config", "active"]] {
+            let run = |force| {
+                let output = sandbox
+                    .command()
+                    .args(args)
+                    .env("CLICOLOR_FORCE", force)
+                    .output()
+                    .unwrap();
+                assert!(output.status.success());
+                String::from_utf8(output.stdout).unwrap()
+            };
+            let plain = run("0");
+            let colored = run("1");
+            assert!(!ansi.is_match(&plain));
+            assert!(ansi.is_match(&colored));
+            assert_eq!(ansi.replace_all(&colored, ""), plain);
+        }
     }
 
     #[test]

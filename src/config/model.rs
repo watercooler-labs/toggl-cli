@@ -4,6 +4,7 @@ use std::{env, fmt};
 use colored::Colorize;
 use serde::de::{self, Deserializer, MapAccess, Visitor};
 use serde::{Deserialize, Serialize};
+use toml_writer::{ToTomlKey, ToTomlValue, TomlKeyBuilder};
 
 use crate::error::ConfigError;
 use crate::models::{Entities, ResultWithDefaultError, TimeEntry};
@@ -82,12 +83,16 @@ pub struct BranchConfig {
     pub profile: Option<String>,
 }
 
-#[derive(Debug, Serialize, Clone)]
+#[derive(Debug, Serialize, Clone, Default)]
 pub struct TrackConfig {
-    pub default: BranchConfig,
-    pub configs: Vec<(String, BranchConfig)>,
+    default: BranchConfig,
+    configs: Vec<(String, BranchConfig)>,
+    // Resolve once alongside the templates. None selects the default block.
+    #[serde(skip)]
+    active_index: Option<usize>,
 }
 
+const DEFAULT_PATTERN: &str = "*";
 const WORKSPACE: &str = "workspace";
 const DESCRIPTION: &str = "description";
 const PROJECT: &str = "project";
@@ -202,58 +207,70 @@ impl<'de> Deserialize<'de> for BranchConfig {
     }
 }
 
-impl std::fmt::Display for BranchConfig {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let summary = format!(
-            "{}: {}\n{}: {}\n{}: {}\n{}: {}\n{}: {}\n{}: {}\n{}: {}\n",
-            WORKSPACE.green(),
-            self.workspace
-                .as_ref()
-                .unwrap_or(&"default".purple().to_string()),
-            DESCRIPTION.green(),
-            self.description
-                .as_ref()
-                .unwrap_or(&"none".yellow().to_string()),
-            PROJECT.green(),
-            self.project
-                .as_ref()
-                .unwrap_or(&"none".yellow().to_string()),
-            TASK.green(),
-            self.task
-                .as_ref()
-                .unwrap_or(&"none".yellow().to_string())
-                .trim(),
-            TAGS.green(),
-            self.tags
-                .as_ref()
-                .map(|tags| format!("[{}]", tags.join(", ")))
-                .unwrap_or("[]".yellow().to_string()),
-            BILLABLE.green(),
-            self.billable,
-            PROFILE.green(),
-            self.profile
-                .as_ref()
-                .unwrap_or(&"default".purple().to_string()),
-        );
-        write!(f, "{summary}")
+impl fmt::Display for BranchConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fn field(
+            f: &mut fmt::Formatter<'_>,
+            name: &str,
+            value: Option<&impl ToTomlValue>,
+        ) -> fmt::Result {
+            if let Some(value) = value {
+                writeln!(f, "{} = {}", name.green(), value.to_toml_value())?;
+            } else if matches!(name, WORKSPACE | PROFILE) {
+                // A literal workspace named "default" is not the account default.
+                writeln!(f, "# {} = {}", name.green(), "\"default\"".purple())?;
+            }
+            Ok(())
+        }
+
+        field(f, WORKSPACE, self.workspace.as_ref())?;
+        field(f, DESCRIPTION, self.description.as_ref())?;
+        field(f, PROJECT, self.project.as_ref())?;
+        field(f, TASK, self.task.as_ref())?;
+        field(f, TAGS, self.tags.as_ref())?;
+        field(f, BILLABLE, Some(&self.billable))?;
+        field(f, PROFILE, self.profile.as_ref())
     }
 }
 
-impl std::fmt::Display for TrackConfig {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let summary = format!("{}\n{}", "[default]".purple().bold(), self.default);
-        write!(
-            f,
-            "{}\n{}",
-            summary,
-            self.configs
-                .iter()
-                .map(|(branch, config)| {
-                    format!("{}\n{}", format!("[{branch}]").blue().bold(), config)
-                })
-                .collect::<Vec<String>>()
-                .join("\n")
-        )
+pub(super) struct ConfigBlock<'a> {
+    pattern: &'a str,
+    settings: &'a BranchConfig,
+    active: bool,
+}
+
+impl fmt::Display for ConfigBlock<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Prefer literal keys for regexes so backslashes stay readable.
+        let key = TomlKeyBuilder::new(self.pattern);
+        let key = key
+            .as_unquoted()
+            .or_else(|| key.as_literal())
+            .unwrap_or_else(|| key.as_basic())
+            .to_toml_key();
+        let header = format!("[{key}]");
+        let header = if self.pattern == DEFAULT_PATTERN {
+            header.purple().bold()
+        } else {
+            header.blue().bold()
+        };
+        let comment = match (self.pattern == DEFAULT_PATTERN, self.active) {
+            (true, true) => " # active (default)".green().bold(),
+            (true, false) => " # default".purple(),
+            (false, true) => " # active".green().bold(),
+            (false, false) => "".normal(),
+        };
+        write!(f, "{header}{comment}\n{}", self.settings)
+    }
+}
+
+impl fmt::Display for TrackConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.block(None))?;
+        for index in 0..self.configs.len() {
+            write!(f, "\n{}", self.block(Some(index)))?;
+        }
+        Ok(())
     }
 }
 
@@ -279,7 +296,7 @@ impl<'de> Deserialize<'de> for TrackConfig {
                 let mut configs: Vec<(String, BranchConfig)> = Vec::new();
                 while let Some(key) = map.next_key::<String>()? {
                     match key.as_str() {
-                        "*" => {
+                        DEFAULT_PATTERN => {
                             default = Some(map.next_value()?);
                         }
                         _ => {
@@ -287,9 +304,14 @@ impl<'de> Deserialize<'de> for TrackConfig {
                         }
                     }
                 }
+                let dir = env::current_dir().map_err(de::Error::custom)?;
+                let branch = utilities::get_git_branch_for_dir(&dir);
+                let active_index = TrackConfig::matching_index(&configs, branch.as_deref())
+                    .map_err(de::Error::custom)?;
                 Ok(TrackConfig {
                     default: default.unwrap_or_default(),
                     configs,
+                    active_index,
                 })
             }
         }
@@ -534,26 +556,41 @@ fn process_config_value(base_dir: &Path, input: String) -> ResultWithDefaultErro
 mod tests;
 
 impl TrackConfig {
-    fn get_branch_config(&self, branch: Option<&str>) -> ResultWithDefaultError<&BranchConfig> {
+    fn matching_index(
+        configs: &[(String, BranchConfig)],
+        branch: Option<&str>,
+    ) -> Result<Option<usize>, regex::Error> {
         if let Some(branch) = branch {
-            for (pattern, config) in &self.configs {
-                let re = regex::Regex::new(pattern)
-                    .map_err(|err| Box::new(err) as Box<dyn std::error::Error + Send>)?;
-                if re.is_match(branch) {
-                    return Ok(config);
+            for (index, (pattern, _)) in configs.iter().enumerate() {
+                if regex::Regex::new(pattern)?.is_match(branch) {
+                    return Ok(Some(index));
                 }
             }
         }
-        Ok(&self.default)
+        Ok(None)
     }
-    pub fn get_active_config(&self) -> ResultWithDefaultError<&BranchConfig> {
-        let current_dir = std::env::current_dir()
-            .map_err(|err| Box::new(err) as Box<dyn std::error::Error + Send>)?;
-        let branch = utilities::get_git_branch_for_dir(&current_dir);
-        self.get_branch_config(branch.as_deref())
+
+    fn block(&self, index: Option<usize>) -> ConfigBlock<'_> {
+        let (pattern, settings) = match index {
+            Some(i) => {
+                let (pattern, settings) = &self.configs[i];
+                (pattern.as_str(), settings)
+            }
+            None => (DEFAULT_PATTERN, &self.default),
+        };
+        ConfigBlock {
+            pattern,
+            settings,
+            active: index == self.active_index,
+        }
     }
+
+    pub(super) fn active_block(&self) -> ConfigBlock<'_> {
+        self.block(self.active_index)
+    }
+
     pub fn get_default_entry(&self, entities: Entities) -> ResultWithDefaultError<TimeEntry> {
-        let config = self.get_active_config()?;
+        let config = self.active_block().settings;
 
         let project = config.project.clone().and_then(|name| {
             entities

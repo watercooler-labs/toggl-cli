@@ -241,13 +241,10 @@ async fn start_validation_and_cancellation_make_no_mutations() {
             case == "cancel",
             |entities| match case {
                 "config" => Err(Box::new(std::io::Error::other("malformed config"))),
-                "workspace" => crate::config::model::TrackConfig {
-                    default: crate::config::model::BranchConfig {
-                        workspace: Some("missing".into()),
-                        ..Default::default()
-                    },
-                    configs: Vec::new(),
-                }
+                "workspace" => toml::from_str::<crate::config::model::TrackConfig>(
+                    "['*']\nworkspace = 'missing'",
+                )
+                .unwrap()
                 .get_default_entry(entities),
                 _ => Ok(TimeEntry::default()),
             },

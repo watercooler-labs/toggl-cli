@@ -32,12 +32,8 @@ impl ConfigManageCommand {
             println!("{display_path}");
             return Ok(());
         }
-        match super::parser::get_config_from_file(path) {
-            Ok(config) => {
-                println!("{config}");
-                Ok(())
-            }
-            Err(e) => Err(e),
-        }
+        let config = super::parser::get_config_from_file(path)?;
+        print!("{config}");
+        Ok(())
     }
 }

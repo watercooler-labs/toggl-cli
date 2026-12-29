@@ -233,8 +233,9 @@ pub enum Command {
     },
     /// Show or manage the auto-tracking configuration for this directory
     ///
-    /// With no arguments, show all settings from the nearest configuration.
-    /// Use 'toggl config active' to show only the matching settings.
+    /// With no arguments, show the nearest configuration as resolved TOML
+    /// and mark the active block. Use 'toggl config active' to show only
+    /// that block.
     Config {
         /// Edit the configuration file using $VISUAL, $EDITOR, or vim, in that order
         #[arg(short, long)]
@@ -402,7 +403,10 @@ pub enum Entity {
 pub enum ConfigSubCommand {
     /// Initialize a configuration file.
     Init,
-    /// Report matching configuration block for current directory.
+    /// Show the active configuration block for this directory as resolved TOML.
+    ///
+    /// The default block applies outside Git repositories and when no
+    /// branch filter matches.
     Active,
 }
 
