@@ -113,6 +113,16 @@ fn older_entries_without_jitter_use_the_configured_maximum_age() {
     assert!(!entry.is_fresh(1000, Duration::from_secs(900)));
 }
 
+#[test]
+fn cache_directory_matches_existing_v1_entries() {
+    let root = Path::new("metadata-v1");
+    let cache = cache(root, "secret-token", CacheOptions::default());
+    assert_eq!(
+        cache.directory.unwrap(),
+        root.join("68d1cd1105260f1615950ebcaf9f868443718cfeafa06ebbac0c1e2cc9a79beb")
+    );
+}
+
 #[tokio::test]
 async fn persists_without_tokens_and_isolates_credentials_and_origins() {
     let dir = tempfile::tempdir().unwrap();

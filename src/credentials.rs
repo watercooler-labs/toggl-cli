@@ -139,7 +139,8 @@ fn profiles_file_name(server: &Server) -> String {
     if server.is_default() {
         "profiles.json".to_string()
     } else {
-        format!("profiles-{:x}.json", Sha256::digest(server.base_url()))
+        let digest = hex::encode(Sha256::digest(server.base_url()));
+        format!("profiles-{digest}.json")
     }
 }
 
@@ -264,7 +265,10 @@ mod tests {
             "work@https://one.example.com/api/v9"
         );
         assert_eq!(profiles_file_name(&toggl), "profiles.json");
-        assert_ne!(profiles_file_name(&first), profiles_file_name(&toggl));
+        assert_eq!(
+            profiles_file_name(&first),
+            "profiles-821b6a0cc1cd425c907b0fd1737fc5127cceea9552b203323f935ddb01092edc.json"
+        );
         assert_ne!(profiles_file_name(&first), profiles_file_name(&second));
         for server in [&first, &second] {
             storage_with(server, Some("work"), None, |_, user| {

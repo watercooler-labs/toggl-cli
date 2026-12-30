@@ -30,8 +30,9 @@ colored = "3.1.1"
 colors-transform = "0.2.11"
 
 # Storage
+hex = "0.4.3"
 keyring-core = "1.1.0"
-sha2 = "0.10.9"
+sha2 = "0.11.3"
 
 # Config
 directories = "6.0.0"

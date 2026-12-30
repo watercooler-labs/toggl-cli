@@ -104,7 +104,7 @@ impl MetadataCache {
     ) -> Self {
         let digest = Sha256::digest(format!("toggl-cli-cache-v1\0{base_url}\0{token}"));
         Self {
-            directory: root.map(|root| root.join(format!("{digest:x}"))),
+            directory: root.map(|root| root.join(hex::encode(digest))),
             options,
             fetched: Mutex::new(HashSet::new()),
             warned: AtomicBool::new(false),
