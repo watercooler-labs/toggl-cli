@@ -16,6 +16,7 @@ pub struct NetworkTimeEntry {
     pub tags: Option<Vec<String>>,
     pub project_id: Option<i64>,
     pub task_id: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub created_with: Option<String>,
 }
 

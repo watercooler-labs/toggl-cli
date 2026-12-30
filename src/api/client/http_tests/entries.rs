@@ -829,3 +829,14 @@ async fn creation_payloads_and_public_domain_json_do_not_inherit_direct_entry_ow
         assert_eq!(body, with_owner_fields(raw, json!({})));
     }
 }
+
+#[test]
+fn update_payloads_omit_an_unknown_client_name() {
+    let mut source = entry(Some(10), None);
+    source.as_object_mut().unwrap().remove("created_with");
+    let entry: NetworkTimeEntry = serde_json::from_value(source).unwrap();
+    let body = serde_json::to_value(NetworkUpdateTimeEntry { entry, user_id: 1 }).unwrap();
+    assert!(body.get("created_with").is_none());
+    assert_eq!(body["project_id"], 10);
+    assert!(body["task_id"].is_null());
+}
