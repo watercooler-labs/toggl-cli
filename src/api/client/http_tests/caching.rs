@@ -12,7 +12,7 @@ fn project(id: i64) -> Value {
 
 fn bootstrap() -> Value {
     json!({"default_workspace_id":1,"email":"test@example.com", "api_token":"DO-NOT-PERSIST",
-        "projects":[project(10)], "tasks":[], "clients":[], "workspaces":[],
+        "projects":[project(10)], "tasks":[], "clients":[], "workspaces":[{"id":1,"name":"Workspace","admin":true,"organization_id":1}],
         "time_entries":[{"description":"PRIVATE-HISTORY"}], "extra_secret":"SECRET-EXTRA"})
 }
 
@@ -389,4 +389,37 @@ async fn tags_are_workspace_scoped_and_tag_writes_invalidate_them() {
     client.create_tag(1, "new".into()).await.unwrap();
     client.get_tags(1).await.unwrap();
     server.finish().await;
+}
+
+#[tokio::test]
+async fn related_data_without_workspaces_is_an_error_and_is_never_cached() {
+    for workspaces in [Value::Null, json!([])] {
+        for mode in [CacheMode::Normal, CacheMode::Disabled] {
+            let dir = tempfile::tempdir().unwrap();
+            let workspaces = workspaces.clone();
+            let mut server = Server::start(3, move |request| {
+                if request.starts_with("GET /me/projects ") {
+                    return (200, json!([project(10)]).to_string());
+                }
+                let mut body = bootstrap();
+                body["projects"] = Value::Null;
+                body["workspaces"] = workspaces.clone();
+                (200, body.to_string())
+            })
+            .await;
+            let options = CacheOptions {
+                mode,
+                ..Default::default()
+            };
+            let client = cached_client(&server, dir.path(), options);
+            for _ in 0..2 {
+                let Err(error) = client.get_timer_context().await else {
+                    panic!("missing related data must fail");
+                };
+                assert!(error.to_string().contains("with_related_data"), "{error}");
+            }
+            assert_eq!(client.get_projects().await.unwrap().len(), 1);
+            server.finish().await;
+        }
+    }
 }

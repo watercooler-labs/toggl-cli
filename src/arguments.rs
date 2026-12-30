@@ -134,7 +134,7 @@ pub enum Command {
     Stop,
     /// Issue a raw request against the Toggl API and print the JSON response
     Api {
-        /// API path, e.g. /me/time_entries/current, or an absolute URL on api.track.toggl.com
+        /// API path, e.g. /me/time_entries/current, or an absolute URL on the selected server
         path: String,
         /// HTTP method (GET, POST, PUT, PATCH, DELETE)
         #[arg(short = 'X', long, default_value = "GET")]
@@ -150,6 +150,8 @@ pub enum Command {
         input: Option<String>,
     },
     /// Authenticate with the Toggl API. Find your API token at https://track.toggl.com/profile#api-token
+    ///
+    /// Set TOGGL_API_URL to use another Toggl-compatible server, e.g. https://track.example.com/api/v9.
     Auth {
         /// API token (omit to be prompted)
         api_token: Option<String>,

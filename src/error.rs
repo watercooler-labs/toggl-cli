@@ -1,3 +1,4 @@
+use crate::api::server::Server;
 use crate::constants;
 use colored::Colorize;
 use std::error::Error;
@@ -29,7 +30,7 @@ impl Error for ApiError {}
 
 #[derive(Debug)]
 pub enum StorageError {
-    Read,
+    Read(Server),
     Write,
     Delete,
     Unknown,
@@ -39,7 +40,15 @@ pub enum StorageError {
 impl Display for StorageError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let summary = match self {
-            StorageError::Read => {
+            StorageError::Read(server) if !server.is_default() => {
+                format!(
+                    "{}\n{} {}",
+                    constants::CREDENTIALS_EMPTY_ERROR.red(),
+                    constants::CREDENTIALS_SERVER_MESSAGE.blue().bold(),
+                    server.base_url().blue().bold().underline()
+                )
+            }
+            StorageError::Read(_) => {
                 format!(
                     "{}\n{} {}",
                     constants::CREDENTIALS_EMPTY_ERROR.red(),

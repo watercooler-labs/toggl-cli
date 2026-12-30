@@ -1,5 +1,6 @@
 mod native;
 
+use crate::api::server::Server;
 use crate::error;
 use crate::models;
 use async_trait::async_trait;
@@ -8,6 +9,7 @@ use keyring_core::{Entry, Error};
 #[cfg(test)]
 use mockall::automock;
 use models::ResultWithDefaultError;
+use sha2::{Digest, Sha256};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -28,11 +30,12 @@ pub trait CredentialsStorage {
 
 pub struct KeyringStorage {
     keyring: Entry,
+    server: Server,
 }
 
 impl KeyringStorage {
-    pub fn new(keyring: Entry) -> KeyringStorage {
-        Self { keyring }
+    pub fn new(keyring: Entry, server: Server) -> KeyringStorage {
+        Self { keyring, server }
     }
 }
 
@@ -42,7 +45,7 @@ impl CredentialsStorage for KeyringStorage {
             .get_password()
             .map(|api_token| Credentials { api_token })
             .map_err(|keyring_err| match keyring_err {
-                Error::NoEntry => Box::new(StorageError::Read),
+                Error::NoEntry => Box::new(StorageError::Read(self.server.clone())),
                 _ => Box::new(StorageError::Unknown) as Box<dyn std::error::Error + Send>,
             })
     }
@@ -93,8 +96,12 @@ impl CredentialsStorage for EnvironmentStorage {
     }
 }
 
-pub fn get_storage(profile: Option<&str>) -> ResultWithDefaultError<Box<dyn CredentialsStorage>> {
+pub fn get_storage(
+    server: &Server,
+    profile: Option<&str>,
+) -> ResultWithDefaultError<Box<dyn CredentialsStorage>> {
     storage_with(
+        server,
         profile,
         std::env::var("TOGGL_API_TOKEN").ok(),
         native::entry,
@@ -102,6 +109,7 @@ pub fn get_storage(profile: Option<&str>) -> ResultWithDefaultError<Box<dyn Cred
 }
 
 fn storage_with(
+    server: &Server,
     profile: Option<&str>,
     token: Option<String>,
     entry: impl FnOnce(&str, &str) -> keyring_core::Result<Entry>,
@@ -113,21 +121,37 @@ fn storage_with(
     }
 
     // Keep the legacy service/user pair so upgrading does not lose credentials.
-    let username = profile.unwrap_or(DEFAULT_PROFILE);
-    let keyring = entry("togglcli", username)
+    let username = keyring_user(server, profile.unwrap_or(DEFAULT_PROFILE));
+    let keyring = entry("togglcli", &username)
         .map_err(|err| Box::new(err) as Box<dyn std::error::Error + Send>)?;
-    Ok(Box::new(KeyringStorage::new(keyring)))
+    Ok(Box::new(KeyringStorage::new(keyring, server.clone())))
 }
 
-fn get_profiles_path() -> PathBuf {
+fn keyring_user(server: &Server, profile: &str) -> String {
+    if server.is_default() {
+        profile.to_string()
+    } else {
+        format!("{profile}@{}", server.base_url())
+    }
+}
+
+fn profiles_file_name(server: &Server) -> String {
+    if server.is_default() {
+        "profiles.json".to_string()
+    } else {
+        format!("profiles-{:x}.json", Sha256::digest(server.base_url()))
+    }
+}
+
+fn get_profiles_path(server: &Server) -> PathBuf {
     directories::ProjectDirs::from("studio.watercooler", "labs", "toggl-cli")
         .unwrap()
         .config_local_dir()
-        .join("profiles.json")
+        .join(profiles_file_name(server))
 }
 
-pub fn list_profiles() -> Vec<String> {
-    read_profiles(&get_profiles_path())
+pub fn list_profiles(server: &Server) -> Vec<String> {
+    read_profiles(&get_profiles_path(server))
 }
 
 fn read_profiles(path: &Path) -> Vec<String> {
@@ -156,8 +180,8 @@ fn write_profiles(path: &Path, profiles: &[String]) -> ResultWithDefaultError<()
     Ok(())
 }
 
-pub fn add_profile(name: &str) -> ResultWithDefaultError<()> {
-    add_profile_at(&get_profiles_path(), name)
+pub fn add_profile(server: &Server, name: &str) -> ResultWithDefaultError<()> {
+    add_profile_at(&get_profiles_path(server), name)
 }
 
 fn add_profile_at(path: &Path, name: &str) -> ResultWithDefaultError<()> {
@@ -171,8 +195,8 @@ fn add_profile_at(path: &Path, name: &str) -> ResultWithDefaultError<()> {
     write_profiles(path, &profiles)
 }
 
-pub fn remove_profile(name: &str) -> ResultWithDefaultError<()> {
-    remove_profile_at(&get_profiles_path(), name)
+pub fn remove_profile(server: &Server, name: &str) -> ResultWithDefaultError<()> {
+    remove_profile_at(&get_profiles_path(server), name)
 }
 
 fn remove_profile_at(path: &Path, name: &str) -> ResultWithDefaultError<()> {
@@ -197,9 +221,12 @@ mod tests {
 
     #[test]
     fn environment_token_does_not_open_the_keyring() {
-        let storage = storage_with(None, Some("env-token".into()), |_, _| {
-            panic!("environment authentication must not open the keyring")
-        })
+        let storage = storage_with(
+            &Server::default(),
+            None,
+            Some("env-token".into()),
+            |_, _| panic!("environment authentication must not open the keyring"),
+        )
         .unwrap();
         assert_eq!(storage.read().unwrap().api_token, "env-token");
         assert!(storage.persist("new-token".into()).is_err());
@@ -210,7 +237,7 @@ mod tests {
     fn profiles_override_tokens_and_preserve_legacy_keyring_identity() {
         for profile in [None, Some("default"), Some("work")] {
             let token = profile.map(|_| "ignored-env-token".into());
-            let storage = storage_with(profile, token, |service, user| {
+            let storage = storage_with(&Server::default(), profile, token, |service, user| {
                 assert_eq!(service, "togglcli");
                 assert_eq!(user, profile.unwrap_or("default"));
                 use keyring_core::api::CredentialStoreApi;
@@ -224,6 +251,39 @@ mod tests {
             storage.clear().unwrap();
             assert!(storage.read().is_err());
         }
+    }
+
+    #[test]
+    fn saved_tokens_and_profiles_are_separate_for_each_server() {
+        let toggl = Server::default();
+        let first = Server::parse("https://one.example.com/api/v9").unwrap();
+        let second = Server::parse("https://track.eu.toggl.com/api/v9").unwrap();
+        assert_eq!(keyring_user(&toggl, "work"), "work");
+        assert_eq!(
+            keyring_user(&first, "work"),
+            "work@https://one.example.com/api/v9"
+        );
+        assert_eq!(profiles_file_name(&toggl), "profiles.json");
+        assert_ne!(profiles_file_name(&first), profiles_file_name(&toggl));
+        assert_ne!(profiles_file_name(&first), profiles_file_name(&second));
+        for server in [&first, &second] {
+            storage_with(server, Some("work"), None, |_, user| {
+                assert_eq!(user, keyring_user(server, "work"));
+                use keyring_core::api::CredentialStoreApi;
+                keyring_core::mock::Store::new()?.build("togglcli", user, None)
+            })
+            .unwrap();
+        }
+    }
+
+    #[test]
+    fn missing_tokens_name_the_selected_server() {
+        let custom = Server::parse("https://one.example.com/api/v9").unwrap();
+        let message = StorageError::Read(custom.clone()).to_string();
+        assert!(message.contains(custom.base_url()));
+        assert!(!message.contains("track.toggl.com"));
+        let toggl = StorageError::Read(Server::default()).to_string();
+        assert!(toggl.contains("https://track.toggl.com/profile"));
     }
 
     #[test]

@@ -15,6 +15,7 @@ mod utilities;
 
 use api::cache::{CacheMode, CacheOptions, MetadataCache};
 use api::client::V9ApiClient;
+use api::server::Server;
 use arguments::Command::Api;
 use arguments::Command::Auth;
 use arguments::Command::Completions;
@@ -119,10 +120,14 @@ async fn execute_subcommand(args: CommandLineArguments) -> ResultWithDefaultErro
         std::env::set_current_dir(directory).expect("Couldn't set current directory");
     }
     // Local utility commands must remain usable even when configuration is broken.
-    let resolved_profile = if matches!(&command, Some(Config { .. } | Completions { .. })) {
-        None
+    let (server, resolved_profile) = if matches!(&command, Some(Config { .. } | Completions { .. }))
+    {
+        (Server::default(), None)
     } else {
-        resolve_profile(args.profile.as_deref())?
+        (
+            Server::from_env()?,
+            resolve_profile(args.profile.as_deref())?,
+        )
     };
     let cache_options = CacheOptions {
         mode: if args.no_cache {
@@ -136,6 +141,7 @@ async fn execute_subcommand(args: CommandLineArguments) -> ResultWithDefaultErro
     };
     let get_default_api_client = || {
         get_api_client(
+            &server,
             args.proxy.clone(),
             resolved_profile.as_deref(),
             cache_options,
@@ -192,6 +198,7 @@ async fn execute_subcommand(args: CommandLineArguments) -> ResultWithDefaultErro
             List(list) => {
                 if let Some(arguments::Entity::Profile { json }) = &list.entity {
                     ProfilesListCommand::execute(
+                        &server,
                         resolved_profile.as_deref(),
                         list.json || *json,
                         args.proxy.clone(),
@@ -285,14 +292,15 @@ async fn execute_subcommand(args: CommandLineArguments) -> ResultWithDefaultErro
                     },
                 };
                 let credentials = Credentials { api_token };
-                let api_client = V9ApiClient::from_credentials(credentials, args.proxy)?;
+                let api_client = V9ApiClient::from_credentials(&server, credentials, args.proxy)?;
                 AuthenticationCommand::execute(
                     io::stdout(),
                     api_client,
-                    get_storage(resolved_profile.as_deref())?,
+                    get_storage(&server, resolved_profile.as_deref())?,
                 )
                 .await?;
                 credentials::add_profile(
+                    &server,
                     resolved_profile
                         .as_deref()
                         .unwrap_or(credentials::DEFAULT_PROFILE),
@@ -305,20 +313,16 @@ async fn execute_subcommand(args: CommandLineArguments) -> ResultWithDefaultErro
                     .unwrap_or(credentials::DEFAULT_PROFILE);
                 // Clearing a missing token is idempotent, but a real keyring
                 // error must not silently unregister a still-stored credential.
-                let storage = get_storage(resolved_profile.as_deref())?;
+                let storage = get_storage(&server, resolved_profile.as_deref())?;
                 let previous = storage.read().ok();
                 storage.clear()?;
                 if let Some(credentials) = previous {
-                    MetadataCache::new(
-                        api::client::BASE_URL,
-                        &credentials.api_token,
-                        cache_options,
-                    )
-                    .clear()
-                    .await
-                    .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?;
+                    MetadataCache::new(server.base_url(), &credentials.api_token, cache_options)
+                        .clear()
+                        .await
+                        .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send>)?;
                 }
-                credentials::remove_profile(profile_name)?;
+                credentials::remove_profile(&server, profile_name)?;
                 println!("Successfully logged out from profile: {}", profile_name);
             }
 
@@ -394,13 +398,16 @@ fn resolve_profile_from(
 }
 
 fn get_api_client(
+    server: &Server,
     proxy: Option<String>,
     profile: Option<&str>,
     cache_options: CacheOptions,
 ) -> ResultWithDefaultError<V9ApiClient> {
-    let credentials_storage = get_storage(profile)?;
+    let credentials_storage = get_storage(server, profile)?;
     match credentials_storage.read() {
-        Ok(credentials) => V9ApiClient::with_cache_options(credentials, proxy, cache_options),
+        Ok(credentials) => {
+            V9ApiClient::with_cache_options(server, credentials, proxy, cache_options)
+        }
         Err(err) => Err(err),
     }
 }

@@ -86,7 +86,7 @@ impl Server {
                 .timeout(TEST_TIMEOUT)
                 .build()
                 .unwrap(),
-            base_url: self.url.clone(),
+            server: crate::api::server::Server::parse(&self.url).unwrap(),
             cache: MetadataCache::disabled(),
             gate: RequestGate::disabled(),
         }

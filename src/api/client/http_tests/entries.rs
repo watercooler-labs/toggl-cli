@@ -194,7 +194,7 @@ async fn explicit_id_fetch_network_failure_propagates() {
     drop(listener);
     let client = || V9ApiClient {
         http_client: Client::builder().no_proxy().build().unwrap(),
-        base_url: base_url.clone(),
+        server: crate::api::server::Server::parse(&base_url).unwrap(),
         cache: MetadataCache::disabled(),
         gate: RequestGate::disabled(),
     };

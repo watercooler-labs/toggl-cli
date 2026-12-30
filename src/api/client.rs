@@ -36,6 +36,7 @@ use super::models::NetworkUpdateTimeEntry;
 use super::models::NetworkWorkspace;
 use super::models::UserProfile;
 use super::models::{NetworkTimerContext, TimerContext};
+use super::server::Server;
 use super::transport::{HttpError, RequestGate};
 
 #[cfg_attr(test, automock)]
@@ -141,7 +142,7 @@ pub trait ApiClient {
 
 pub struct V9ApiClient {
     http_client: Client,
-    base_url: String,
+    server: Server,
     cache: MetadataCache,
     gate: RequestGate,
 }
@@ -187,12 +188,12 @@ impl V9ApiClient {
         &self,
         params: &[(&str, String)],
     ) -> ResultWithDefaultError<Vec<NetworkTimeEntry>> {
-        let url = format!("{}/me/time_entries", self.base_url);
+        let url = format!("{}/me/time_entries", self.server.base_url());
         self.send(self.http_client.get(url).query(params)).await
     }
 
     async fn get_workspaces(&self) -> ResultWithDefaultError<Vec<NetworkWorkspace>> {
-        let url = format!("{}/me/workspaces", self.base_url);
+        let url = format!("{}/me/workspaces", self.server.base_url());
         let workspaces: Vec<NetworkWorkspace> = self.cached_get("workspaces", url, false).await?;
         self.gate.observe_workspaces(&workspaces).await?;
         Ok(workspaces)
@@ -202,24 +203,48 @@ impl V9ApiClient {
         &self,
         workspace_id: i64,
     ) -> ResultWithDefaultError<Vec<NetworkTag>> {
-        let url = format!("{}/workspaces/{}/tags", self.base_url, workspace_id);
+        let url = format!(
+            "{}/workspaces/{}/tags",
+            self.server.base_url(),
+            workspace_id
+        );
         self.cached_get(&format!("tags:{workspace_id}"), url, false)
             .await
     }
 
+    async fn fetch_timer_context(&self) -> ResultWithDefaultError<NetworkTimerContext> {
+        let context: NetworkTimerContext = self
+            .get(format!(
+                "{}/me?with_related_data=true",
+                self.server.base_url()
+            ))
+            .await?;
+        let workspaces = context.workspaces.as_deref().unwrap_or_default();
+        if workspaces.is_empty() {
+            return Err(Box::new(io::Error::other(format!(
+                "{} returned no workspaces for /me?with_related_data=true. The server must support this Toggl API parameter; check for a newer version",
+                self.server.base_url()
+            ))));
+        }
+        self.gate.observe_workspaces(workspaces).await?;
+        Ok(context)
+    }
+
     pub fn from_credentials(
+        server: &Server,
         credentials: credentials::Credentials,
         proxy: Option<String>,
     ) -> ResultWithDefaultError<V9ApiClient> {
-        Self::with_cache_options(credentials, proxy, CacheOptions::default())
+        Self::with_cache_options(server, credentials, proxy, CacheOptions::default())
     }
 
     pub fn with_cache_options(
+        server: &Server,
         credentials: credentials::Credentials,
         proxy: Option<String>,
         options: CacheOptions,
     ) -> ResultWithDefaultError<V9ApiClient> {
-        let cache = MetadataCache::new(BASE_URL, &credentials.api_token, options);
+        let cache = MetadataCache::new(server.base_url(), &credentials.api_token, options);
         let auth_string = credentials.api_token + ":api_token";
         let header_content =
             "Basic ".to_string() + general_purpose::STANDARD.encode(auth_string).as_str();
@@ -231,6 +256,7 @@ impl V9ApiClient {
 
         let base_client = Client::builder()
             .default_headers(headers)
+            .user_agent(USER_AGENT)
             .connect_timeout(std::time::Duration::from_secs(10))
             .timeout(std::time::Duration::from_secs(RAW_REQUEST_TIMEOUT_SECS));
         let http_client = {
@@ -247,7 +273,7 @@ impl V9ApiClient {
         .map_err(|err| Box::new(err) as Box<dyn std::error::Error + Send>)?;
         let api_client = Self {
             http_client,
-            base_url: BASE_URL.to_string(),
+            server: server.clone(),
             gate: RequestGate::new(cache.request_state_directory()),
             cache,
         };
@@ -289,7 +315,7 @@ impl V9ApiClient {
         method: &str,
         body: Option<Value>,
     ) -> ResultWithDefaultError<Option<Value>> {
-        let url = resolve_url(&self.base_url, path)?;
+        let url = self.server.resolve(path)?;
         let method = method.to_uppercase().parse::<reqwest::Method>().map_err(
             |_| -> Box<dyn std::error::Error + Send> {
                 Box::new(std::io::Error::other(format!(
@@ -443,38 +469,42 @@ impl V9ApiClient {
 #[async_trait]
 impl ApiClient for V9ApiClient {
     async fn get_projects(&self) -> ResultWithDefaultError<Vec<NetworkProject>> {
-        let url = format!("{}/me/projects", self.base_url);
+        let url = format!("{}/me/projects", self.server.base_url());
         self.cached_get("projects", url, false).await
     }
 
     async fn get_clients(&self) -> ResultWithDefaultError<Vec<NetworkClient>> {
-        let url = format!("{}/me/clients", self.base_url);
+        let url = format!("{}/me/clients", self.server.base_url());
         self.cached_get("clients", url, false).await
     }
 
     async fn get_tasks(&self) -> ResultWithDefaultError<Vec<NetworkTask>> {
-        let url = format!("{}/me/tasks", self.base_url);
+        let url = format!("{}/me/tasks", self.server.base_url());
         self.cached_get("tasks", url, false).await
     }
 
     async fn get_user(&self) -> ResultWithDefaultError<User> {
-        self.get(format!("{}/me", self.base_url)).await
+        self.get(format!("{}/me", self.server.base_url())).await
     }
 
     async fn get_user_profile(&self) -> ResultWithDefaultError<UserProfile> {
-        self.cached_get("profile", format!("{}/me", self.base_url), false)
+        self.cached_get("profile", format!("{}/me", self.server.base_url()), false)
             .await
     }
 
     async fn get_projects_fresh(&self) -> ResultWithDefaultError<Vec<NetworkProject>> {
-        self.cached_get("projects", format!("{}/me/projects", self.base_url), true)
-            .await
+        self.cached_get(
+            "projects",
+            format!("{}/me/projects", self.server.base_url()),
+            true,
+        )
+        .await
     }
 
     async fn get_tags_fresh(&self, workspace_id: i64) -> ResultWithDefaultError<Vec<Tag>> {
         self.cached_get(
             &format!("tags:{workspace_id}"),
-            format!("{}/workspaces/{workspace_id}/tags", self.base_url),
+            format!("{}/workspaces/{workspace_id}/tags", self.server.base_url()),
             true,
         )
         .await
@@ -512,13 +542,7 @@ impl ApiClient for V9ApiClient {
 
     async fn get_timer_context(&self) -> ResultWithDefaultError<TimerContext> {
         if !self.cache.enabled() {
-            let context: NetworkTimerContext = self
-                .get(format!("{}/me?with_related_data=true", self.base_url))
-                .await?;
-            self.gate
-                .observe_workspaces(context.workspaces.as_deref().unwrap_or_default())
-                .await?;
-            return Ok(context.into());
+            return self.fetch_timer_context().await.map(Into::into);
         }
         let mut cache = self.cache.lock().await;
         if let (
@@ -545,16 +569,7 @@ impl ApiClient for V9ApiClient {
             }
             .into());
         }
-        let context: NetworkTimerContext = self
-            .send(
-                self.http_client
-                    .get(format!("{}/me", self.base_url))
-                    .query(&[("with_related_data", "true")]),
-            )
-            .await?;
-        self.gate
-            .observe_workspaces(context.workspaces.as_deref().unwrap_or_default())
-            .await?;
+        let context = self.fetch_timer_context().await?;
         cache.put("default-workspace", &context.default_workspace_id);
         cache.put("projects", &context.projects.as_deref().unwrap_or_default());
         cache.put("tasks", &context.tasks.as_deref().unwrap_or_default());
@@ -612,7 +627,7 @@ impl ApiClient for V9ApiClient {
             .send(
                 &self.http_client,
                 self.http_client
-                    .get(format!("{}/me/time_entries/{id}", self.base_url)),
+                    .get(format!("{}/me/time_entries/{id}", self.server.base_url())),
             )
             .await?;
         if response.status() == reqwest::StatusCode::NOT_FOUND {
@@ -632,7 +647,9 @@ impl ApiClient for V9ApiClient {
     ) -> ResultWithDefaultError<i64> {
         let url = format!(
             "{}/workspaces/{}/time_entries/{}",
-            self.base_url, time_entry.entry.workspace_id, time_entry.entry.id
+            self.server.base_url(),
+            time_entry.entry.workspace_id,
+            time_entry.entry.id
         );
         let updated: NetworkTimeEntry = self.put(url, &time_entry).await?;
         Ok(updated.id)
@@ -643,8 +660,11 @@ impl ApiClient for V9ApiClient {
     }
 
     async fn get_current_time_entry(&self) -> ResultWithDefaultError<Option<NetworkTimeEntry>> {
-        self.get(format!("{}/me/time_entries/current", self.base_url))
-            .await
+        self.get(format!(
+            "{}/me/time_entries/current",
+            self.server.base_url()
+        ))
+        .await
     }
 
     async fn stop_time_entry(
@@ -654,7 +674,9 @@ impl ApiClient for V9ApiClient {
     ) -> ResultWithDefaultError<NetworkTimeEntry> {
         let url = format!(
             "{}/workspaces/{}/time_entries/{}/stop",
-            self.base_url, workspace_id, time_entry_id
+            self.server.base_url(),
+            workspace_id,
+            time_entry_id
         );
         self.send(self.http_client.patch(url)).await
     }
@@ -663,7 +685,7 @@ impl ApiClient for V9ApiClient {
         &self,
         time_entry: NetworkTimeEntry,
     ) -> ResultWithDefaultError<i64> {
-        let url = format!("{}/time_entries", self.base_url);
+        let url = format!("{}/time_entries", self.server.base_url());
         let network_time_entry = self
             .post::<NetworkTimeEntry, NetworkTimeEntry>(url, &time_entry)
             .await?;
@@ -681,7 +703,9 @@ impl ApiClient for V9ApiClient {
     ) -> ResultWithDefaultError<()> {
         let url = format!(
             "{}/workspaces/{}/time_entries/{}",
-            self.base_url, workspace_id, time_entry_id
+            self.server.base_url(),
+            workspace_id,
+            time_entry_id
         );
         self.delete(url).await
     }
@@ -692,7 +716,11 @@ impl ApiClient for V9ApiClient {
         name: String,
         color: String,
     ) -> ResultWithDefaultError<Project> {
-        let url = format!("{}/workspaces/{}/projects", self.base_url, workspace_id);
+        let url = format!(
+            "{}/workspaces/{}/projects",
+            self.server.base_url(),
+            workspace_id
+        );
         let body = NetworkCreateProject {
             name,
             workspace_id,
@@ -724,7 +752,9 @@ impl ApiClient for V9ApiClient {
     ) -> ResultWithDefaultError<()> {
         let url = format!(
             "{}/workspaces/{}/projects/{}",
-            self.base_url, workspace_id, project_id
+            self.server.base_url(),
+            workspace_id,
+            project_id
         );
         self.delete(url).await
     }
@@ -737,7 +767,9 @@ impl ApiClient for V9ApiClient {
     ) -> ResultWithDefaultError<Project> {
         let url = format!(
             "{}/workspaces/{}/projects/{}",
-            self.base_url, workspace_id, project_id
+            self.server.base_url(),
+            workspace_id,
+            project_id
         );
         let body = NetworkRenameProject { name: new_name };
         let network_project = self
@@ -759,7 +791,11 @@ impl ApiClient for V9ApiClient {
     }
 
     async fn create_tag(&self, workspace_id: i64, name: String) -> ResultWithDefaultError<Tag> {
-        let url = format!("{}/workspaces/{}/tags", self.base_url, workspace_id);
+        let url = format!(
+            "{}/workspaces/{}/tags",
+            self.server.base_url(),
+            workspace_id
+        );
         let body = NetworkCreateTag { name, workspace_id };
         let network_tag = self
             .post::<NetworkTag, NetworkCreateTag>(url, &body)
@@ -774,7 +810,9 @@ impl ApiClient for V9ApiClient {
     async fn delete_tag(&self, workspace_id: i64, tag_id: i64) -> ResultWithDefaultError<()> {
         let url = format!(
             "{}/workspaces/{}/tags/{}",
-            self.base_url, workspace_id, tag_id
+            self.server.base_url(),
+            workspace_id,
+            tag_id
         );
         self.delete(url).await
     }
@@ -787,7 +825,9 @@ impl ApiClient for V9ApiClient {
     ) -> ResultWithDefaultError<Tag> {
         let url = format!(
             "{}/workspaces/{}/tags/{}",
-            self.base_url, workspace_id, tag_id
+            self.server.base_url(),
+            workspace_id,
+            tag_id
         );
         let body = NetworkRenameTag {
             name: new_name,
@@ -993,105 +1033,5 @@ impl ApiClient for V9ApiClient {
 #[cfg(test)]
 mod http_tests;
 
-pub const BASE_URL: &str = "https://track.toggl.com/api/v9";
-const ALLOWED_RAW_HOSTS: &[&str] = &["api.track.toggl.com"];
 const RAW_REQUEST_TIMEOUT_SECS: u64 = 30;
-
-/// Resolves the path argument of the raw API command into a full URL.
-/// Relative paths are joined onto the client's base URL and validated;
-/// absolute URLs are allowed only over https and when their host is on the
-/// allowlist (e.g. the reports API at `https://api.track.toggl.com/reports/api/v3`).
-fn resolve_url(base_url: &str, path: &str) -> ResultWithDefaultError<String> {
-    if path.starts_with("http://") || path.starts_with("https://") {
-        let url = reqwest::Url::parse(path).map_err(|_| -> Box<dyn std::error::Error + Send> {
-            Box::new(std::io::Error::other(format!("invalid URL: {path}")))
-        })?;
-        // The request carries the API token, so never send it in the clear.
-        if url.scheme() != "https" {
-            return Err(Box::new(std::io::Error::other(format!(
-                "URL scheme {:?} is not allowed; use https://",
-                url.scheme()
-            ))));
-        }
-        if !ALLOWED_RAW_HOSTS.contains(&url.host_str().unwrap_or("")) {
-            return Err(Box::new(std::io::Error::other(format!(
-                "URL host {:?} is not allowed; only {} URLs are supported",
-                url.host_str().unwrap_or(""),
-                ALLOWED_RAW_HOSTS.join(", ")
-            ))));
-        }
-        return Ok(path.to_string());
-    }
-    if !path.starts_with('/') || path.starts_with("//") {
-        return Err(Box::new(std::io::Error::other(format!(
-            "invalid API path \"{path}\": expected a path starting with a single '/', \
-             e.g. \"/me/time_entries/current\""
-        ))));
-    }
-    let joined = format!("{base_url}{path}");
-    reqwest::Url::parse(&joined).map_err(|_| -> Box<dyn std::error::Error + Send> {
-        Box::new(std::io::Error::other(format!(
-            "invalid API path \"{path}\": not a valid URL"
-        )))
-    })?;
-    Ok(joined)
-}
-
-#[cfg(test)]
-mod raw_url_tests {
-    use super::resolve_url;
-    use tokio_test::assert_err;
-
-    const BASE_URL: &str = "https://track.toggl.com/api/v9";
-
-    #[test]
-    fn joins_relative_path() {
-        assert_eq!(
-            resolve_url(BASE_URL, "/me/time_entries/current").unwrap(),
-            format!("{BASE_URL}/me/time_entries/current")
-        );
-    }
-
-    #[test]
-    fn rejects_path_without_leading_slash() {
-        assert_err!(resolve_url(BASE_URL, "me/time_entries"));
-    }
-
-    #[test]
-    fn rejects_double_slash_path() {
-        assert_err!(resolve_url(BASE_URL, "//evil.com/me"));
-    }
-
-    #[test]
-    fn allows_allowed_host_url() {
-        assert_eq!(
-            resolve_url(
-                BASE_URL,
-                "https://api.track.toggl.com/reports/api/v3/search/time_entries"
-            )
-            .unwrap(),
-            "https://api.track.toggl.com/reports/api/v3/search/time_entries"
-        );
-    }
-
-    #[test]
-    fn rejects_plain_http_url() {
-        assert_err!(resolve_url(
-            BASE_URL,
-            "http://api.track.toggl.com/reports/api/v3/search/time_entries"
-        ));
-    }
-
-    #[test]
-    fn rejects_other_host_url() {
-        assert_err!(resolve_url(BASE_URL, "https://example.com/me"));
-    }
-
-    #[test]
-    fn percent_encodes_odd_characters_in_relative_paths() {
-        // The url crate percent-encodes instead of rejecting; reqwest applies
-        // the same encoding when the path is joined for the request.
-        let url = resolve_url(BASE_URL, "/me/time entries").unwrap();
-        assert!(url.ends_with("/me/time entries"));
-    }
-}
+const USER_AGENT: &str = concat!("toggl-cli/", env!("CARGO_PKG_VERSION"));

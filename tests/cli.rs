@@ -199,6 +199,7 @@ mod isolated_config {
                 .env("XDG_CACHE_HOME", self.root.join(".cache"))
                 .env_remove("TOGGL_PROFILE")
                 .env_remove("TOGGL_CONFIG_TEMPLATE")
+                .env_remove("TOGGL_API_URL")
                 .env("TOGGL_API_TOKEN", "dummy-test-token");
             command
         }
@@ -892,5 +893,82 @@ billable = true
         assert_eq!(output.status.code(), Some(1));
         assert!(output.stdout.is_empty());
         assert!(String::from_utf8_lossy(&output.stderr).contains("Unrecognized macro"));
+    }
+
+    #[test]
+    fn requests_go_to_the_selected_server() {
+        use std::io::{Read, Write};
+        let sandbox = Sandbox::new("");
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            (0..2)
+                .map(|_| {
+                    let (mut socket, _) = listener.accept().unwrap();
+                    let mut bytes = Vec::new();
+                    let mut chunk = [0; 1024];
+                    while !bytes.windows(4).any(|window| window == b"\r\n\r\n") {
+                        let read = socket.read(&mut chunk).unwrap();
+                        assert_ne!(read, 0);
+                        bytes.extend_from_slice(&chunk[..read]);
+                    }
+                    socket
+                        .write_all(
+                            b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+                        )
+                        .unwrap();
+                    String::from_utf8(bytes).unwrap()
+                })
+                .collect::<Vec<_>>()
+        });
+        let reports = format!("{origin}/reports/api/v3/shared");
+        for path in ["/me", reports.as_str()] {
+            let output = sandbox
+                .command()
+                .env("NO_PROXY", "127.0.0.1")
+                .env("TOGGL_API_URL", format!("{origin}/api/v9/"))
+                .args(["api", path])
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        let requests = server.join().unwrap();
+        assert!(requests[0].starts_with("GET /api/v9/me HTTP/1.1"));
+        assert!(requests[1].starts_with("GET /reports/api/v3/shared HTTP/1.1"));
+        for request in requests {
+            let request = request.to_lowercase();
+            assert!(request.contains(concat!(
+                "user-agent: toggl-cli/",
+                env!("CARGO_PKG_VERSION"),
+                "\r\n"
+            )));
+            assert!(request.contains("authorization: basic "));
+        }
+    }
+
+    #[test]
+    fn invalid_servers_fail_only_for_commands_that_use_one() {
+        let sandbox = Sandbox::new("['*']\ndescription = 'Work'\n");
+        for (args, succeeds) in [
+            (vec!["list"], false),
+            (vec!["auth", "token"], false),
+            (vec!["logout"], false),
+            (vec!["config"], true),
+            (vec!["completions", "--shell", "bash"], true),
+        ] {
+            let output = sandbox
+                .command()
+                .env("TOGGL_API_URL", "track.example.com/api/v9")
+                .args(&args)
+                .output()
+                .unwrap();
+            assert_eq!(output.status.success(), succeeds, "{args:?}");
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(stderr.contains("TOGGL_API_URL"), !succeeds, "{stderr}");
+        }
     }
 }

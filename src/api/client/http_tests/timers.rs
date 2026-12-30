@@ -363,9 +363,9 @@ async fn continue_empty_running_only_and_cancelled_history_never_stop() {
 #[tokio::test]
 async fn timer_context_accepts_null_or_absent_collections_without_retaining_secrets_or_history() {
     for body in [
-        json!({"default_workspace_id": 1}),
+        json!({"default_workspace_id": 1, "workspaces": [{"id": 1, "name": "Workspace", "admin": true, "organization_id": 1}]}),
         json!({"default_workspace_id": 1, "clients": null, "projects": null, "tasks": null,
-            "tags": null, "workspaces": null, "time_entries": null, "api_token": "secret"}),
+            "tags": null, "workspaces": [{"id": 1, "name": "Workspace", "admin": true, "organization_id": 1}], "time_entries": null, "api_token": "secret"}),
         bootstrap(),
     ] {
         let populated = body["projects"].is_array();
@@ -452,7 +452,8 @@ async fn start_accepts_null_metadata_and_unnamed_current_timer() {
     let mut server = Server::start(4, |request| {
         let body = match request_path(request) {
             "/me?with_related_data=true" => json!({"default_workspace_id": 17,
-                "clients": null, "projects": null, "tasks": null, "workspaces": null}),
+                "clients": null, "projects": null, "tasks": null,
+                "workspaces": [{"id": 1, "name": "Workspace", "admin": true, "organization_id": 1}]}),
             "/me/time_entries/current" | "/workspaces/1/time_entries/42/stop" => {
                 let mut entry = entry(42, request.starts_with("GET "));
                 entry["description"] = Value::Null;
@@ -665,7 +666,8 @@ async fn standalone_stop_null_metadata_keeps_raw_ids_out_of_mutation_payloads() 
         let body = match request_path(request) {
             "/me/time_entries/current" => entry(42, true),
             "/me?with_related_data=true" => {
-                json!({"default_workspace_id": 1, "projects": null, "tasks": null})
+                json!({"default_workspace_id": 1, "projects": null, "tasks": null,
+                    "workspaces": [{"id": 1, "name": "Workspace", "admin": true, "organization_id": 1}]})
             }
             "/workspaces/1/time_entries/42/stop" => {
                 assert!(request.starts_with("PATCH "));

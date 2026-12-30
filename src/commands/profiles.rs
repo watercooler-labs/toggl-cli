@@ -1,5 +1,6 @@
 use crate::api::cache::CacheOptions;
 use crate::api::client::{ApiClient, V9ApiClient};
+use crate::api::server::Server;
 use crate::credentials;
 use crate::credentials::DEFAULT_PROFILE;
 use crate::models::ResultWithDefaultError;
@@ -18,6 +19,7 @@ pub struct ProfilesListCommand;
 
 impl ProfilesListCommand {
     pub async fn execute(
+        server: &Server,
         active_profile: Option<&str>,
         json_flag: bool,
         proxy: Option<String>,
@@ -26,7 +28,7 @@ impl ProfilesListCommand {
         // The `default` profile may exist in the keyring without being
         // registered in profiles.json (e.g. auth done before profiles
         // existed), so always include it.
-        let mut profiles = credentials::list_profiles();
+        let mut profiles = credentials::list_profiles(server);
         if !profiles.iter().any(|profile| profile == DEFAULT_PROFILE) {
             profiles.push(DEFAULT_PROFILE.to_string());
             profiles.sort();
@@ -39,11 +41,12 @@ impl ProfilesListCommand {
         // up as not authenticated instead of disappearing from the list.
         let mut handles: Vec<(String, Option<JoinHandle<Option<String>>>)> = vec![];
         for profile_name in profiles {
-            let client = credentials::get_storage(Some(&profile_name))
+            let client = credentials::get_storage(server, Some(&profile_name))
                 .ok()
                 .and_then(|storage| storage.read().ok())
                 .and_then(|creds| {
-                    V9ApiClient::with_cache_options(creds, proxy.clone(), cache_options).ok()
+                    V9ApiClient::with_cache_options(server, creds, proxy.clone(), cache_options)
+                        .ok()
                 });
             let handle = client.map(|client| {
                 tokio::spawn(

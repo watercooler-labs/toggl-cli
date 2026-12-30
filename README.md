@@ -444,6 +444,32 @@ $ toggl list profile --json
 
 Note: `toggl list profile` ignores the `-n` limit.
 
+### Toggl-compatible servers
+
+Set `TOGGL_API_URL` to use an alternate Toggl host or another server that
+implements the Toggl Track API. Include the `/api/v9` path:
+
+```shell
+export TOGGL_API_URL=https://track.example.com/api/v9
+toggl auth
+toggl list
+```
+
+- Saved tokens, profiles and cached metadata are separate for each server, so
+  a token saved for Toggl is never sent to another one. `TOGGL_API_TOKEN` is
+  sent to whichever server is selected.
+- `toggl api` also accepts absolute URLs on the selected server, for example
+  its reports API. When that server is Toggl, any `https://` host under
+  `toggl.com` works.
+- `http://` works for servers on a trusted network, but your API token and
+  data are sent **unencrypted**. Use `https://` everywhere else.
+- Unset the variable to go back to Toggl.
+
+The CLI makes the same requests as it does to Toggl. The server must support
+`GET /me?with_related_data=true` and `POST /time_entries`. Without them,
+listing entries can still work, but commands such as `start`, `log` and
+`continue` fail.
+
 ### Shell completions
 
 The `completions` command prints a completion script for `bash`, `zsh`,
@@ -557,7 +583,8 @@ bodies.
 
 By default the request is a GET against the
 [v9 API](https://engineering.toggl.com/docs/api/time_entries). Pass an
-absolute URL to reach other APIs on `api.track.toggl.com`, such as the
+absolute URL to reach other APIs on `api.track.toggl.com`, or on the
+[server you selected](#toggl-compatible-servers), such as the
 [reports API](https://engineering.toggl.com/docs/reports/):
 
 ```shell

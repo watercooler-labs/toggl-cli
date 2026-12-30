@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Set `TOGGL_API_URL` to use an alternate Toggl host or a Toggl-compatible API
+  server. Tokens, profiles and cached metadata are kept separate for each
+  server. See [Toggl-compatible servers](README.md#toggl-compatible-servers)
+  for the server requirements.
+- Requests now identify themselves as `toggl-cli/<version>`.
+
 ## 0.7.1 — 2026-12-29
 
 ### Added
