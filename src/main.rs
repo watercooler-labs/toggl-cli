@@ -57,8 +57,8 @@ use commands::rename_tag::RenameTagCommand;
 use commands::running::RunningTimeEntryCommand;
 use commands::start::StartCommand;
 use commands::stop::{StopCommand, StopCommandOrigin};
-use credentials::get_storage;
 use credentials::Credentials;
+use credentials::get_storage;
 use models::ResultWithDefaultError;
 use std::io;
 

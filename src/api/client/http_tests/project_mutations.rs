@@ -196,10 +196,12 @@ async fn rename_and_delete_project_invalid_lookup_responses_are_not_missing_succ
         ] {
             let mut server = Server::start(1, move |_| (status, body)).await;
             let mut output = Vec::new();
-            assert!(mutation
-                .execute(&server, "Target", &mut output)
-                .await
-                .is_err());
+            assert!(
+                mutation
+                    .execute(&server, "Target", &mut output)
+                    .await
+                    .is_err()
+            );
             assert!(output.is_empty());
             assert_paths(&server.finish().await, &["GET /me/projects HTTP/1.1"]);
         }
@@ -255,10 +257,12 @@ async fn rename_project_invalid_mutation_responses_propagate() {
         })
         .await;
         let mut output = Vec::new();
-        assert!(Mutation::Rename
-            .execute(&server, "Target", &mut output)
-            .await
-            .is_err());
+        assert!(
+            Mutation::Rename
+                .execute(&server, "Target", &mut output)
+                .await
+                .is_err()
+        );
         assert!(output.is_empty());
         assert_paths(
             &server.finish().await,

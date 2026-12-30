@@ -129,16 +129,18 @@ async fn stop_failure_does_not_create_a_second_timer() {
         .expect_stop_time_entry()
         .times(1)
         .returning(|_, _| Err(Box::new(ApiError::Network)));
-    assert!(StartCommand::execute_with_config(
-        client,
-        Box::new(CancelPicker),
-        EntryArgs {
-            project: Some("alpha".into()),
-            ..Default::default()
-        },
-        false,
-        |_| Ok(TimeEntry::default()),
-    )
-    .await
-    .is_err());
+    assert!(
+        StartCommand::execute_with_config(
+            client,
+            Box::new(CancelPicker),
+            EntryArgs {
+                project: Some("alpha".into()),
+                ..Default::default()
+            },
+            false,
+            |_| Ok(TimeEntry::default()),
+        )
+        .await
+        .is_err()
+    );
 }

@@ -1,9 +1,9 @@
 //! Credential-scoped, disposable metadata. Never store raw /me or time-entry responses.
-use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{
-    collections::{hash_map::RandomState, HashMap, HashSet},
+    collections::{HashMap, HashSet, hash_map::RandomState},
     fs::{self, File, OpenOptions},
     hash::BuildHasher,
     io::{self, Write},

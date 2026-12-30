@@ -474,13 +474,10 @@ mod tests {
         let args =
             CommandLineArguments::try_parse_from(["toggl", "current", "--cache-ttl", "0"]).unwrap();
         assert_eq!(args.cache_ttl, 0);
-        assert!(CommandLineArguments::try_parse_from([
-            "toggl",
-            "current",
-            "--refresh",
-            "--no-cache"
-        ])
-        .is_err());
+        assert!(
+            CommandLineArguments::try_parse_from(["toggl", "current", "--refresh", "--no-cache"])
+                .is_err()
+        );
         assert!(CommandLineArguments::try_parse_from(["toggl", "--cache-ttl", "-1"]).is_err());
         assert!(matches!(
             CommandLineArguments::try_parse_from(["toggl", "cache", "clear", "--profile", "work"])
@@ -619,15 +616,17 @@ mod tests {
     #[test]
     fn task_requires_a_project() {
         assert!(CommandLineArguments::try_parse_from(["toggl", "start", "--task", "dev"]).is_err());
-        assert!(CommandLineArguments::try_parse_from([
-            "toggl",
-            "start",
-            "--task",
-            "dev",
-            "--project",
-            "app"
-        ])
-        .is_ok());
+        assert!(
+            CommandLineArguments::try_parse_from([
+                "toggl",
+                "start",
+                "--task",
+                "dev",
+                "--project",
+                "app"
+            ])
+            .is_ok()
+        );
     }
 
     #[test]

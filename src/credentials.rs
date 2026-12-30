@@ -114,10 +114,10 @@ fn storage_with(
     token: Option<String>,
     entry: impl FnOnce(&str, &str) -> keyring_core::Result<Entry>,
 ) -> ResultWithDefaultError<Box<dyn CredentialsStorage>> {
-    if profile.is_none() {
-        if let Some(api_token) = token {
-            return Ok(Box::new(EnvironmentStorage::new(api_token)));
-        }
+    if profile.is_none()
+        && let Some(api_token) = token
+    {
+        return Ok(Box::new(EnvironmentStorage::new(api_token)));
     }
 
     // Keep the legacy service/user pair so upgrading does not lose credentials.

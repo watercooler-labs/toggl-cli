@@ -65,7 +65,10 @@ impl Server {
                 let request = String::from_utf8(bytes).unwrap();
                 let (status, body, headers) = respond(&request);
                 let body = body.as_ref();
-                let response = format!("HTTP/1.1 {status} Test\r\nContent-Length: {}\r\nConnection: close\r\nContent-Type: application/json\r\n{headers}\r\n{body}", body.len());
+                let response = format!(
+                    "HTTP/1.1 {status} Test\r\nContent-Length: {}\r\nConnection: close\r\nContent-Type: application/json\r\n{headers}\r\n{body}",
+                    body.len()
+                );
                 socket.write_all(response.as_bytes()).await.unwrap();
                 requests.push(request);
             }
@@ -202,13 +205,15 @@ async fn entity_fetch_failures_are_not_empty_successes() {
             }
         })
         .await;
-        assert!(server
-            .client()
-            .get_entities()
-            .await
-            .unwrap_err()
-            .to_string()
-            .contains("HTTP 503"));
+        assert!(
+            server
+                .client()
+                .get_entities()
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains("HTTP 503")
+        );
         server.finish().await;
     }
 }
@@ -223,16 +228,18 @@ async fn filtered_fetch_failures_propagate() {
         }
     })
     .await;
-    assert!(server
-        .client()
-        .get_time_entries_filtered(
-            Some(jiff::civil::date(2026, 11, 20)),
-            Some(jiff::civil::date(2026, 11, 21)),
-        )
-        .await
-        .unwrap_err()
-        .to_string()
-        .contains("429"));
+    assert!(
+        server
+            .client()
+            .get_time_entries_filtered(
+                Some(jiff::civil::date(2026, 11, 20)),
+                Some(jiff::civil::date(2026, 11, 21)),
+            )
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("429")
+    );
     server.finish().await;
 }
 
@@ -266,13 +273,15 @@ async fn tasks_with_missing_projects_do_not_panic() {
         }
     })
     .await;
-    assert!(server
-        .client()
-        .get_entities()
-        .await
-        .unwrap()
-        .tasks
-        .is_empty());
+    assert!(
+        server
+            .client()
+            .get_entities()
+            .await
+            .unwrap()
+            .tasks
+            .is_empty()
+    );
     server.finish().await;
 }
 

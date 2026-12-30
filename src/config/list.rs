@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
-use base64::{engine::general_purpose, Engine as _};
+use base64::{Engine as _, engine::general_purpose};
 use colored::Colorize;
 use serde::Serialize;
 
@@ -24,10 +24,8 @@ impl ConfigListCommand {
         let entries = discover(&root, source.as_ref().map(|s| s.file.as_path()))
             .map_err(|err| Box::new(err) as Box<dyn std::error::Error + Send>)?;
 
-        if verbose {
-            if let Some(source) = source {
-                source.show_source();
-            }
+        if verbose && let Some(source) = source {
+            source.show_source();
         }
         if json {
             let output = serde_json::to_string_pretty(&entries)

@@ -276,9 +276,11 @@ async fn listing_fetch_failures_emit_no_partial_output_or_extra_requests() {
             })
             .await;
             let mut output = Vec::new();
-            assert!(list(server.client(), &[entity, "--json"], &mut output)
-                .await
-                .is_err());
+            assert!(
+                list(server.client(), &[entity, "--json"], &mut output)
+                    .await
+                    .is_err()
+            );
             assert!(output.is_empty());
             assert_requests(&mut server, &paths).await;
         }

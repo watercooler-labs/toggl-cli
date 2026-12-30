@@ -239,12 +239,14 @@ async fn refresh_is_once_per_invocation_and_clear_keeps_the_lock_inode() {
     );
     refresh.clear().await.unwrap();
     assert!(normal.lock().await.get::<Vec<i64>>("projects").is_none());
-    assert!(normal
-        .directory
-        .as_ref()
-        .unwrap()
-        .join("cache.lock")
-        .exists());
+    assert!(
+        normal
+            .directory
+            .as_ref()
+            .unwrap()
+            .join("cache.lock")
+            .exists()
+    );
 }
 
 #[tokio::test]

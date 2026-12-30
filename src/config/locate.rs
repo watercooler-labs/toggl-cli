@@ -1,7 +1,7 @@
 use std::io::{self, IsTerminal};
 use std::path::{Path, PathBuf};
 
-use base64::{engine::general_purpose, Engine as _};
+use base64::{Engine as _, engine::general_purpose};
 use colored::Colorize;
 
 use crate::{error::ConfigError, models::ResultWithDefaultError};

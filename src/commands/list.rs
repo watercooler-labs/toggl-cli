@@ -234,17 +234,19 @@ mod tests {
                     .returning(|| Err(Box::new(ApiError::Network)));
             }
             let mut output = Vec::new();
-            assert!(ListCommand::execute_to(
-                client,
-                ListArgs {
-                    json: true,
-                    since,
-                    ..ListArgs::default()
-                },
-                &mut output
-            )
-            .await
-            .is_err());
+            assert!(
+                ListCommand::execute_to(
+                    client,
+                    ListArgs {
+                        json: true,
+                        since,
+                        ..ListArgs::default()
+                    },
+                    &mut output
+                )
+                .await
+                .is_err()
+            );
             assert!(output.is_empty());
         }
     }

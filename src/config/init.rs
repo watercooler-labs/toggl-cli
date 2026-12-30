@@ -69,7 +69,7 @@ fn create_if_missing(path: &Path, template: &[u8]) -> io::Result<bool> {
     let mut file = match fs::File::create_new(path) {
         Ok(file) => file,
         Err(err) if err.kind() == io::ErrorKind::AlreadyExists && path.is_file() => {
-            return Ok(false)
+            return Ok(false);
         }
         Err(err) => return Err(err),
     };

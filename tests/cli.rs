@@ -153,7 +153,7 @@ fn list_help_explains_time_entry_rows_and_date_filters() {
 #[cfg(unix)]
 mod isolated_config {
     use super::*;
-    use base64::{engine::general_purpose, Engine as _};
+    use base64::{Engine as _, engine::general_purpose};
     use std::fs;
     use std::path::{Path, PathBuf};
 

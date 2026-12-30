@@ -10,15 +10,15 @@ use crate::models::Task;
 use crate::models::TimeEntry;
 use crate::models::Workspace;
 use async_trait::async_trait;
-use base64::{engine::general_purpose, Engine as _};
+use base64::{Engine as _, engine::general_purpose};
 use error::ApiError;
-use jiff::{civil::Date, tz::Offset, Timestamp};
+use jiff::{Timestamp, civil::Date, tz::Offset};
 #[cfg(test)]
 use mockall::automock;
 use models::{ResultWithDefaultError, User};
 use reqwest::Client;
-use reqwest::{header, RequestBuilder};
-use serde::{de, Serialize};
+use reqwest::{RequestBuilder, header};
+use serde::{Serialize, de};
 use serde_json::Value;
 
 use super::cache::{CacheOptions, MetadataCache};
@@ -294,10 +294,8 @@ impl V9ApiClient {
             return self.get(url).await;
         }
         let mut cache = self.cache.lock().await;
-        if !fresh {
-            if let Some(value) = cache.get(key) {
-                return Ok(value);
-            }
+        if !fresh && let Some(value) = cache.get(key) {
+            return Ok(value);
         }
         let value: T = self.get(url).await?;
         cache.put(key, &value);
@@ -362,7 +360,7 @@ impl V9ApiClient {
             Err(error) => {
                 return Err(Box::new(std::io::Error::other(format!(
                     "failed to read response body (HTTP {status}): {error}"
-                ))))
+                ))));
             }
         };
         if !status.is_success() {
@@ -598,16 +596,15 @@ impl ApiClient for V9ApiClient {
     ) -> ResultWithDefaultError<TimerContext> {
         if entry.project_id.is_some() || entry.task_id.is_some() {
             let mut context = self.get_timer_context().await?;
-            if entry
+            if (entry
                 .project_id
                 .is_some_and(|id| !context.projects.contains_key(&id))
                 || entry
                     .task_id
-                    .is_some_and(|id| !context.tasks.contains_key(&id))
+                    .is_some_and(|id| !context.tasks.contains_key(&id)))
+                && let Some(refreshed) = self.refresh_timer_context().await?
             {
-                if let Some(refreshed) = self.refresh_timer_context().await? {
-                    context = refreshed;
-                }
+                context = refreshed;
             }
             Ok(context)
         } else {

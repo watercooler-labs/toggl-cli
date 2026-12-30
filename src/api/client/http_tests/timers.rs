@@ -8,8 +8,8 @@ use crate::{
 };
 use serde_json::json;
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
     Arc,
+    atomic::{AtomicBool, Ordering},
 };
 
 mod log;
@@ -384,9 +384,11 @@ async fn timer_context_accepts_null_or_absent_collections_without_retaining_secr
         }
         let entities = context.into_entities();
         assert!(entities.time_entries.is_empty());
-        assert!(!serde_json::to_string(&entities)
-            .unwrap()
-            .contains("api_token"));
+        assert!(
+            !serde_json::to_string(&entities)
+                .unwrap()
+                .contains("api_token")
+        );
         let requests = server.finish().await;
         assert_eq!(
             request_lines(&requests),

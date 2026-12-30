@@ -177,10 +177,12 @@ async fn explicit_id_real_404_is_not_found_but_all_other_failures_propagate() {
             };
             assert_eq!(result.is_ok(), status == 404, "{status} {body}");
             if status >= 400 && status != 404 {
-                assert!(result
-                    .unwrap_err()
-                    .to_string()
-                    .contains(&format!("HTTP {status}")));
+                assert!(
+                    result
+                        .unwrap_err()
+                        .to_string()
+                        .contains(&format!("HTTP {status}"))
+                );
             }
             finish(&mut server, &[GET]).await;
         }
@@ -516,10 +518,12 @@ async fn explicit_id_editor_does_not_reassign_visible_task_without_compatible_ma
         ]),
     )
     .await;
-    assert!(editor(server.client(), |text| text
-        .replace("Project: Original", "Project: Replacement"))
-    .await
-    .is_err());
+    assert!(
+        editor(server.client(), |text| text
+            .replace("Project: Original", "Project: Replacement"))
+        .await
+        .is_err()
+    );
     finish(&mut server, &[GET, PROJECTS, TASKS]).await;
 }
 

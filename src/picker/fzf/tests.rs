@@ -29,9 +29,11 @@ fn project(id: i64, name: &str) -> PickableItem {
 #[test]
 fn time_entry_shows_duration_and_relative_start_without_the_id() {
     let items = [time_entry(42, "smoke unique-name", &[])];
-    assert!(items[0]
-        .formatted
-        .starts_with("[0:30:00]  –  smoke unique-name"));
+    assert!(
+        items[0]
+            .formatted
+            .starts_with("[0:30:00]  –  smoke unique-name")
+    );
     assert!(items[0].formatted.contains('·'));
     assert!(!items[0].formatted.contains("ID "));
     let input = format_as_fzf_input(&items).unwrap();

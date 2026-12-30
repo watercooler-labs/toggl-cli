@@ -3,8 +3,8 @@ mod scope;
 
 use super::{cache::open_lock, models::NetworkWorkspace};
 use crate::{error::ApiError, models::ResultWithDefaultError};
-use reqwest::{header::HeaderMap, Client, Request, RequestBuilder, Response, StatusCode};
-use scope::{request_scope, Scope};
+use reqwest::{Client, Request, RequestBuilder, Response, StatusCode, header::HeaderMap};
+use scope::{Scope, request_scope};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
@@ -278,14 +278,14 @@ impl RequestGate {
                             Err(error) => {
                                 return Err(Box::new(std::io::Error::other(format!(
                                     "Could not acquire request pacing lock: {error}"
-                                ))))
+                                ))));
                             }
                         }
                     }
-                    if let Ok(bytes) = fs::read(directory.join("state.json")) {
-                        if let Ok(stored) = serde_json::from_slice::<State>(&bytes) {
-                            *state = stored;
-                        }
+                    if let Ok(bytes) = fs::read(directory.join("state.json"))
+                        && let Ok(stored) = serde_json::from_slice::<State>(&bytes)
+                    {
+                        *state = stored;
                     }
                     Some(file)
                 }

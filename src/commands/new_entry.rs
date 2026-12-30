@@ -31,10 +31,8 @@ pub(super) async fn prepare_entry(
                     .any(|t| t.name == *task_name && Some(t.project.id) == project.map(|p| p.id))
             })
     });
-    if missing_selection {
-        if let Some(refreshed) = api_client.refresh_timer_context().await? {
-            context = refreshed;
-        }
+    if missing_selection && let Some(refreshed) = api_client.refresh_timer_context().await? {
+        context = refreshed;
     }
     let defaults = load_config(context.clone().into_entities())?;
     let (project, task) = if let Some(name) = args.project {

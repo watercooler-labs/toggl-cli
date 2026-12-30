@@ -169,10 +169,12 @@ mod tests {
             server.resolve("/me/time_entries/current").unwrap(),
             "https://example.com/toggl/api/v9/me/time_entries/current"
         );
-        assert!(server
-            .resolve("/me/time entries")
-            .unwrap()
-            .ends_with("/me/time entries"));
+        assert!(
+            server
+                .resolve("/me/time entries")
+                .unwrap()
+                .ends_with("/me/time entries")
+        );
         for path in ["me/time_entries", "//evil.com/me"] {
             assert!(server.resolve(path).is_err(), "{path}");
         }

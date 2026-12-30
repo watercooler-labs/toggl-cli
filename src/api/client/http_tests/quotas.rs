@@ -36,15 +36,18 @@ async fn raw_and_typed_errors_preserve_quota_headers_without_retries() {
         assert_eq!(http.status, reqwest::StatusCode::PAYMENT_REQUIRED);
         assert_eq!(http.remaining, Some(0));
         assert_eq!(http.resets_in, Some(120));
-        assert!(http
-            .to_string()
-            .contains("API quota exhausted; retry in 120s"));
-        assert!(client
-            .get_projects()
-            .await
-            .unwrap_err()
-            .to_string()
-            .contains("request not sent"));
+        assert!(
+            http.to_string()
+                .contains("API quota exhausted; retry in 120s")
+        );
+        assert!(
+            client
+                .get_projects()
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains("request not sent")
+        );
         server.finish().await;
     }
 }
@@ -111,12 +114,14 @@ async fn exhausted_workspace_quota_blocks_sibling_workspaces_not_other_organizat
     let client = paced(&server, Some(dir.path().into()));
     client.get_workspaces().await.unwrap();
     assert!(client.get_tags(1).await.is_err());
-    assert!(client
-        .get_tags(1)
-        .await
-        .unwrap_err()
-        .to_string()
-        .contains("request not sent"));
+    assert!(
+        client
+            .get_tags(1)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("request not sent")
+    );
     // New clients load the same organization map and cooldown without API probes.
     let next = paced(&server, Some(dir.path().into()));
     for path in [
@@ -124,22 +129,24 @@ async fn exhausted_workspace_quota_blocks_sibling_workspaces_not_other_organizat
         "/organizations/10",
         "/reports/api/v3/workspace/2/search/time_entries",
     ] {
-        assert!(next
-            .send_raw(path, "GET", None)
-            .await
-            .unwrap_err()
-            .to_string()
-            .contains("request not sent"));
+        assert!(
+            next.send_raw(path, "GET", None)
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains("request not sent")
+        );
     }
-    assert!(next
-        .create_network_time_entry(NetworkTimeEntry {
+    assert!(
+        next.create_network_time_entry(NetworkTimeEntry {
             workspace_id: 2,
             ..crate::models::TimeEntry::default().into()
         })
         .await
         .unwrap_err()
         .to_string()
-        .contains("request not sent"));
+        .contains("request not sent")
+    );
     next.get_projects().await.unwrap();
     next.get_tags(3).await.unwrap();
     server.finish().await;
@@ -168,18 +175,22 @@ async fn organization_and_reports_limits_also_block_sibling_workspace_writes() {
         let client = paced(&server, None);
         client.get_workspaces().await.unwrap();
         assert!(client.send_raw(path, method, None).await.is_err());
-        assert!(client
-            .delete_project(1, 42)
-            .await
-            .unwrap_err()
-            .to_string()
-            .contains("request not sent"));
-        assert!(client
-            .get_tags(2)
-            .await
-            .unwrap_err()
-            .to_string()
-            .contains("request not sent"));
+        assert!(
+            client
+                .delete_project(1, 42)
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains("request not sent")
+        );
+        assert!(
+            client
+                .get_tags(2)
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains("request not sent")
+        );
         client.get_tags(3).await.unwrap();
         server.finish().await;
     }
@@ -204,21 +215,25 @@ async fn unresolved_workspace_cooldowns_allow_metadata_reads_to_identify_the_org
     let client = paced(&server, None);
     assert!(client.get_tags(1).await.is_err());
     for path in ["/workspaces/2/tags", "/organizations/20", "/unrecognized"] {
-        assert!(client
-            .send_raw(path, "GET", None)
-            .await
-            .unwrap_err()
-            .to_string()
-            .contains("request not sent"));
+        assert!(
+            client
+                .send_raw(path, "GET", None)
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains("request not sent")
+        );
     }
     client.get_projects().await.unwrap(); // User bucket is independent.
     client.get_workspaces().await.unwrap();
-    assert!(client
-        .get_tags(2)
-        .await
-        .unwrap_err()
-        .to_string()
-        .contains("request not sent"));
+    assert!(
+        client
+            .get_tags(2)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("request not sent")
+    );
     client.get_tags(3).await.unwrap(); // Proven to belong to a different organization.
     server.finish().await;
 }
@@ -272,12 +287,13 @@ async fn cold_warm_and_uncached_bootstraps_teach_organization_scopes() {
         assert!(client.get_tags(1).await.is_err());
         client.clear_cache().await.unwrap(); // Clearing display metadata must not bypass quota.
         let next = paced(&server, Some(dir.path().join("requests")));
-        assert!(next
-            .get_tags(2)
-            .await
-            .unwrap_err()
-            .to_string()
-            .contains("request not sent"));
+        assert!(
+            next.get_tags(2)
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains("request not sent")
+        );
         next.get_tags(3).await.unwrap();
         let state = std::fs::read_to_string(dir.path().join("requests/state.json")).unwrap();
         assert!(!state.contains("Sibling")); // Only IDs, not workspace/profile payloads.
@@ -297,12 +313,14 @@ async fn successful_last_request_prevents_extra_calls_until_reset() {
     .await;
     let client = paced(&server, None);
     client.get_projects().await.unwrap();
-    assert!(client
-        .get_clients()
-        .await
-        .unwrap_err()
-        .to_string()
-        .contains("request not sent"));
+    assert!(
+        client
+            .get_clients()
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("request not sent")
+    );
     server.finish().await;
 }
 
@@ -350,12 +368,13 @@ async fn quota_body_and_partial_headers_persist_cooldowns_without_retries() {
             "{error}"
         );
         let next = paced(&server, Some(dir.path().into()));
-        assert!(next
-            .get_tags(1)
-            .await
-            .unwrap_err()
-            .to_string()
-            .contains("request not sent"));
+        assert!(
+            next.get_tags(1)
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains("request not sent")
+        );
         assert!(server.finish().await[0].starts_with("POST "));
     }
 }
@@ -367,19 +386,22 @@ async fn headerless_burst_limits_back_off_for_three_minutes() {
         let mut server =
             Server::start_with_headers(1, move |_| (429, "limited", headers.into())).await;
         let client = paced(&server, Some(dir.path().into()));
-        assert!(client
-            .get_projects()
-            .await
-            .unwrap_err()
-            .to_string()
-            .contains("retry in 180s"));
+        assert!(
+            client
+                .get_projects()
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains("retry in 180s")
+        );
         let next = paced(&server, Some(dir.path().into()));
-        assert!(next
-            .get_tags(1)
-            .await
-            .unwrap_err()
-            .to_string()
-            .contains("request not sent"));
+        assert!(
+            next.get_tags(1)
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains("request not sent")
+        );
         server.finish().await;
     }
 }
@@ -400,18 +422,22 @@ async fn simultaneous_burst_and_quota_limits_keep_both_scopes() {
     })
     .await;
     let client = paced(&server, None);
-    assert!(client
-        .get_projects()
-        .await
-        .unwrap_err()
-        .to_string()
-        .contains("retry in 120s"));
-    assert!(client
-        .get_clients()
-        .await
-        .unwrap_err()
-        .to_string()
-        .contains("request not sent"));
+    assert!(
+        client
+            .get_projects()
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("retry in 120s")
+    );
+    assert!(
+        client
+            .get_clients()
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("request not sent")
+    );
     client.get_tags(1).await.unwrap(); // Burst cooldown expired, and this isn't the user quota.
     server.finish().await;
 }

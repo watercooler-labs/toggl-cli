@@ -1,6 +1,6 @@
 use crate::models::TimeEntry;
 use colored::Colorize;
-use jiff::{tz::TimeZone, Timestamp, ZonedDateTime};
+use jiff::{Timestamp, ZonedDateTime, tz::TimeZone};
 
 /// One clock and column layout for a whole list or history picker.
 pub struct TimeEntryRows {
