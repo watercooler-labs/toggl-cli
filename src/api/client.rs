@@ -147,9 +147,6 @@ pub struct V9ApiClient {
     gate: RequestGate,
 }
 
-// Toggl requires start_date and end_date together. Both end_date and the
-// standalone before filter stop at midnight, so include the last day by
-// advancing the cutoff only when we supply it ourselves.
 fn time_entry_params(
     since: Option<Date>,
     until: Option<Date>,
@@ -157,13 +154,16 @@ fn time_entry_params(
     let invalid = |message: String| -> Box<dyn std::error::Error + Send> {
         Box::new(io::Error::new(io::ErrorKind::InvalidInput, message))
     };
-    let next_day = |day: Date| {
-        day.tomorrow()
-            .map_err(|_| invalid(format!("--until must be earlier than {day}")))
-    };
-    let (start, end) = match (since, until) {
+    let end_of = |day: Date| format!("{day}T23:59:59.999999Z");
+    let (start, last_day) = match (since, until) {
         (None, None) => return Ok(vec![]),
-        (Some(start), Some(end)) => (start, end),
+        (None, Some(last_day)) => return Ok(vec![("before", end_of(last_day))]),
+        (Some(start), Some(end)) => {
+            let last_day = end
+                .yesterday()
+                .map_err(|_| invalid(format!("--until must be later than {end}")))?;
+            (start, last_day)
+        }
         (Some(start), None) => {
             let today = Offset::UTC.to_datetime(Timestamp::now()).date();
             if start > today {
@@ -171,15 +171,12 @@ fn time_entry_params(
                     "--since is after today ({today} UTC); supply --until for a future range"
                 )));
             }
-            (start, next_day(today)?)
-        }
-        (None, Some(end)) => {
-            return Ok(vec![("before", next_day(end)?.to_string())]);
+            (start, today)
         }
     };
     Ok(vec![
         ("start_date", start.to_string()),
-        ("end_date", end.to_string()),
+        ("end_date", end_of(last_day)),
     ])
 }
 

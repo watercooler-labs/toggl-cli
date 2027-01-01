@@ -10,6 +10,11 @@
   for the server requirements.
 - Requests now identify themselves as `toggl-cli/<version>`.
 
+### Fixed
+
+- `toggl list --since` and `--until` no longer include an entry that starts at
+  exactly midnight UTC after the last day in the range.
+
 ## 0.7.1 — 2026-12-29
 
 ### Added

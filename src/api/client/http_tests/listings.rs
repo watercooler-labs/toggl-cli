@@ -393,7 +393,7 @@ async fn time_entry_listing_uses_paired_dates_or_before() {
         (
             vec!["--json", "--since", "2026-01-02", "--until", "2026-01-05"],
             vec![
-                "/me/time_entries?start_date=2026-01-02&end_date=2026-01-05",
+                "/me/time_entries?start_date=2026-01-02&end_date=2026-01-04T23%3A59%3A59.999999Z",
                 "/me/projects",
                 "/me/tasks",
                 "/me/clients",
@@ -402,7 +402,16 @@ async fn time_entry_listing_uses_paired_dates_or_before() {
         (
             vec!["--until", "2024-02-29", "time-entry", "--json"],
             vec![
-                "/me/time_entries?before=2024-03-01",
+                "/me/time_entries?before=2024-02-29T23%3A59%3A59.999999Z",
+                "/me/projects",
+                "/me/tasks",
+                "/me/clients",
+            ],
+        ),
+        (
+            vec!["--until", "9999-12-31", "--json"],
+            vec![
+                "/me/time_entries?before=9999-12-31T23%3A59%3A59.999999Z",
                 "/me/projects",
                 "/me/tasks",
                 "/me/clients",
@@ -430,8 +439,7 @@ async fn since_alone_includes_today() {
 
         // The command can span UTC midnight.
         let expected = [start, today()].map(|day| {
-            let end = day.tomorrow().unwrap();
-            format!("GET /me/time_entries?start_date={since}&end_date={end} HTTP/1.1")
+            format!("GET /me/time_entries?start_date={since}&end_date={day}T23%3A59%3A59.999999Z HTTP/1.1")
         });
         let requests = server.finish().await;
         assert!(
@@ -445,19 +453,17 @@ async fn since_alone_includes_today() {
 }
 
 #[tokio::test]
-async fn out_of_range_single_dates_fail_before_fetching_entries_or_metadata() {
-    for flag in ["--since", "--until"] {
-        let mut server = Server::start(0, |_| (200, "[]")).await;
-        let mut output = Vec::new();
-        let error = list(
-            server.client(),
-            &[flag, "9999-12-31", "--json"],
-            &mut output,
-        )
-        .await
-        .unwrap_err();
-        assert!(error.to_string().contains(flag), "{error}");
-        assert!(output.is_empty());
-        server.finish().await;
-    }
+async fn future_since_alone_fails_before_fetching_entries_or_metadata() {
+    let mut server = Server::start(0, |_| (200, "[]")).await;
+    let mut output = Vec::new();
+    let error = list(
+        server.client(),
+        &["--since", "9999-12-31", "--json"],
+        &mut output,
+    )
+    .await
+    .unwrap_err();
+    assert!(error.to_string().contains("--since"), "{error}");
+    assert!(output.is_empty());
+    server.finish().await;
 }
